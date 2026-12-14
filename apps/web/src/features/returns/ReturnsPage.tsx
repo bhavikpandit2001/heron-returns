@@ -16,6 +16,7 @@ import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Pager } from '../../components/ListControls';
 import { PageHeader } from '../../components/PageHeader';
+import { ExportsControl } from '../admin/ExportsControl';
 import { errorMessage } from '../../lib/errors';
 import {
   formatDate,
@@ -84,6 +85,7 @@ export function ReturnsPage() {
   const user = useCurrentUser();
   const canCreate = usePermission('returns:create');
   const canApprove = usePermission('returns:approve');
+  const canExport = usePermission('exports:create');
   const navigate = useNavigate();
   const live = useSocketConnected();
   const f = useReturnFilters();
@@ -100,17 +102,20 @@ export function ReturnsPage() {
       <PageHeader
         title="Returns"
         actions={
-          <Tooltip
-            label={
-              live
-                ? 'Changes by other people appear here as they happen'
-                : 'Reconnecting… the list refreshes every 15 seconds meanwhile'
-            }
-          >
-            <Badge color={live ? 'green' : 'gray'} variant="dot">
-              {live ? 'Live' : 'Offline'}
-            </Badge>
-          </Tooltip>
+          <>
+            {canExport && <ExportsControl filters={f.query} />}
+            <Tooltip
+              label={
+                live
+                  ? 'Changes by other people appear here as they happen'
+                  : 'Reconnecting… the list refreshes every 15 seconds meanwhile'
+              }
+            >
+              <Badge color={live ? 'green' : 'gray'} variant="dot">
+                {live ? 'Live' : 'Offline'}
+              </Badge>
+            </Tooltip>
+          </>
         }
       />
       {canCreate && <UploadDropzone />}

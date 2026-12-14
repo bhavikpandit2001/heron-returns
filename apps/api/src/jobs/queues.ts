@@ -4,7 +4,7 @@ export const QUEUES = {
   extraction: 'extraction',
   webhooks: 'webhooks',
   email: 'email',
-  // Added in Phase 6: exports.
+  exports: 'exports',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
@@ -33,3 +33,8 @@ export interface EmailJob {
 /** Waits before each webhook retry: 1 min, 5 min, 30 min, 2 h, 6 h; then it has failed. */
 export const WEBHOOK_RETRY_DELAYS_MS = [60_000, 300_000, 1_800_000, 7_200_000, 21_600_000];
 export const WEBHOOK_MAX_ATTEMPTS = WEBHOOK_RETRY_DELAYS_MS.length + 1;
+
+/** Writes one CSV export (see modules/exports). */
+export interface ExportJob {
+  exportId: number;
+}

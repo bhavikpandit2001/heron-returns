@@ -3,6 +3,9 @@ import { Notifications } from '@mantine/notifications';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppLayout } from '../components/AppLayout';
 import { RequireAuth, RequirePermission } from '../components/guards';
+import { AuditPage } from '../features/admin/AuditPage';
+import { ReportsPage } from '../features/admin/ReportsPage';
+import { SettingsPage } from '../features/admin/SettingsPage';
 import { ApiKeysPage } from '../features/integrations/ApiKeysPage';
 import { WebhooksPage } from '../features/integrations/WebhooksPage';
 import { NotFound } from '../components/NoAccess';
@@ -69,6 +72,30 @@ export function App() {
                 element={
                   <RequirePermission permission="webhooks:manage">
                     <WebhooksPage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="/reports"
+                element={
+                  <RequirePermission permission="reports:view">
+                    <ReportsPage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="/audit"
+                element={
+                  <RequirePermission permission="audit:view">
+                    <AuditPage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="/settings"
+                element={
+                  <RequirePermission permission="settings:manage">
+                    <SettingsPage />
                   </RequirePermission>
                 }
               />

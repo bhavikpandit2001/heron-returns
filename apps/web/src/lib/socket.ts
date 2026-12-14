@@ -21,6 +21,7 @@ interface ServerEvents {
   'return.changed': (e: ReturnChangedEvent) => void;
   'stock.changed': (e: StockChangedEvent) => void;
   'product.changed': (e: { productId: number }) => void;
+  'org.changed': () => void;
   presence: (e: { returnId: number; viewers: Viewer[] }) => void;
 }
 interface ClientEvents {

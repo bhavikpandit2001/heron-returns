@@ -82,6 +82,11 @@ export function productChanged(orgId: number, productId: number) {
   send((b) => b.to(rooms.org(orgId)).emit('product.changed', { productId }));
 }
 
+/** Organisation settings changed (timezone, currency, N, K): clients reload them. */
+export function orgChanged(orgId: number) {
+  send((b) => b.to(rooms.org(orgId)).emit('org.changed', {}));
+}
+
 /**
  * Announces a change to a return once `db` commits. Reads the state in the same transaction,
  * so the event goes to Warehouse users only if the return is (now) visible to them.

@@ -63,6 +63,10 @@ export const baseApi = createApi({
     'ApiKeys',
     'Webhooks',
     'WebhookDeliveries',
+    'Settings',
+    'Audit',
+    'Reports',
+    'Exports',
   ],
   endpoints: () => ({}),
 });

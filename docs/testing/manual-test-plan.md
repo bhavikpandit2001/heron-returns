@@ -11,6 +11,7 @@ re-run the earlier sections before marking a phase ✅ (quick regression).
 | 3 Workflow & rules | 12, 13 |
 | 4 List & live updates | 14, 15 |
 | 5 Integrations | 16, 17, 18 |
+| 6 Admin features | 19, 20, 21, 22 |
 
 ## Before you start
 
@@ -280,3 +281,48 @@ delivery on <http://localhost:4005/hook>).
 | 18.4 | Admin reassigns a pending return to someone not yet asked | Only that person gets "Approval needed …" |
 | 18.5 | Ship or adjust a product down to 0 | Every Admin gets "Out of stock: <SKU> <name>" with a link to the product |
 | 18.6 | Click a link in any email | Opens that return or product in the app |
+
+## 19. Reports (`admin@northwind.test`)
+
+| # | Steps | Expected |
+|---|---|---|
+| 19.1 | Open **Reports** | "Last 12 months" chosen; the subtitle names the organisation's timezone (Europe/London) |
+| 19.2 | Look at **Returns by reason** | A stacked bar per month; the table lists month, reason, count and total value, and the counts match the Returns list filtered by reason and upload dates |
+| 19.3 | **Units inspected** | Resellable and not resellable per month; the table splits by category with a resellable share |
+| 19.4 | **Time from approval to refund** | The average in days and a bar per month |
+| 19.5 | **Overdue for refund now** | Lists the seeded overdue return with its due date and days overdue; the link opens it |
+| 19.6 | Choose **Custom** and a start date after the end date | "Choose a start date on or before the end date"; nothing is fetched |
+| 19.7 | Sign in as `agent@` and open <http://localhost:5173/reports> | No Reports menu item; the page says you don't have access (the API answers 403) |
+
+## 20. CSV export (`agent@` or `admin@northwind.test`)
+
+| # | Steps | Expected |
+|---|---|---|
+| 20.1 | On Returns, filter by state Received and Refunded, then **Export CSV** | The **My exports** drawer opens; the export goes from Waiting to Ready within seconds, with the filters described |
+| 20.2 | **Download** | `returns-<date>-<id>.csv`; same rows and order as the list; opens cleanly in Excel (accents, £ values as decimals) |
+| 20.3 | Sign in as another user and open **My exports** | The first user's export isn't there; its download address answers 404 |
+| 20.4 | Start a 4th export while 3 are still waiting (e.g. stop the worker first) | "You already have 3 exports in progress" |
+| 20.5 | Warehouse user | No Export CSV button |
+| 20.6 | Big export: `npm run seed:bulk -w @heron/api -- 200000`, sign in as `bulk-admin@bulk.test`, Export CSV with no filters | The progress bar moves; Ready in about 10 seconds; the file has 200,001 lines; the worker's memory stays flat (Task Manager) |
+
+## 21. Audit history (`admin@northwind.test`)
+
+| # | Steps | Expected |
+|---|---|---|
+| 21.1 | Open **Audit history** | Newest first: when, who, what (linked), action and changes as before → after |
+| 21.2 | **Changed by** → `API key "…"` (after section 16) | Only changes made through that key, marked Public API |
+| 21.3 | **What** → Approval rules, then edit a rule | The edit appears with the changed fields only |
+| 21.4 | **From**/**To** set to today | Only today's entries (in your timezone) |
+| 21.5 | Scroll to the end and **Load older entries** | More entries, no repeats |
+| 21.6 | Delete a webhook, then find its entry | Labelled "Webhook #… (deleted)" |
+
+## 22. Organisation settings (`admin@northwind.test`)
+
+| # | Steps | Expected |
+|---|---|---|
+| 22.1 | Open **Settings** | Timezone, currency, N and K with what each one changes |
+| 22.2 | Set N to 0, or K to 400 | Field error; nothing saved |
+| 22.3 | With another browser on Returns, change the timezone and **Save settings** | "Settings saved"; the other browser's footer shows the new timezone without a reload |
+| 22.4 | Change K from 14 to 7, then mark a parcel received | Its refund due date is 7 days after receipt; returns received earlier keep their due dates |
+| 22.5 | Audit history, What → Organisation | "Settings changed" with the old and new values |
+| 22.6 | Put the settings back | Saved; a second Save with nothing changed is disabled |

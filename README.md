@@ -50,6 +50,13 @@ Demo sign-ins at <http://localhost:8080>, password `heron-demo-2026` for all of 
 
 Each user sees only their own organisation's data.
 
+To try exports and reports at scale, add a third organisation, Bulk Test Co, with 200,000
+returns (about a minute; sign in as `bulk-admin@bulk.test`):
+
+```bash
+docker compose run --rm setup node dist/scripts/seedBulk.js 200000
+```
+
 ## Tests
 
 ```bash
@@ -226,3 +233,12 @@ return-form reader copes with.
   is checked when sending, so a DNS-rebinding race isn't fully closed.
 - **Emails** are queued after the change commits rather than through the outbox: if Redis is
   down at that moment the email is lost (and logged). Nobody is emailed about their own action.
+- **Reports:** months follow the organisation's timezone (worked out in code, so clock changes
+  are right and MySQL needs no timezone tables). Values are totalled per currency, never
+  converted. A new refund deadline K applies only to parcels received afterwards; due dates
+  already set stay. Details: [docs/phases/phase-6-admin-features.md](docs/phases/phase-6-admin-features.md).
+- **CSV export:** a background job streams rows from MySQL into a multipart S3 upload, so memory
+  stays flat (200,000 rows, 54 MB: about 10 s). The file matches the list as filtered when
+  asked, is downloaded through the API like PDFs, and neutralises spreadsheet formulas. Each
+  person sees only their own exports.
+

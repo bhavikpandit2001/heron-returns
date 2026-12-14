@@ -11,6 +11,7 @@ import {
   EXTRACTION_ATTEMPTS,
   QUEUES,
   type EmailJob,
+  type ExportJob,
   type ExtractionJob,
   type WebhookJob,
 } from './jobs/queues.js';
@@ -22,6 +23,7 @@ import {
 } from './modules/returns/extraction.service.js';
 import { setBroadcaster } from './modules/realtime/notify.js';
 import { s3Storage } from './modules/returns/storage.js';
+import { runExport } from './modules/exports/exports.service.js';
 import { deliverWebhook, sweepDeliveries } from './modules/webhooks/delivery.js';
 
 const config = env();
@@ -124,7 +126,14 @@ const webhookWorker = new Worker<WebhookJob>(
 );
 const webhookQueue = new Queue(QUEUES.webhooks, { connection });
 
-for (const w of [systemWorker, extractionWorker, emailWorker, webhookWorker]) {
+/** CSV exports: streamed, so two at a time keeps memory flat even for 200k-row lists. */
+const exportWorker = new Worker<ExportJob>(
+  QUEUES.exports,
+  async (job) => runExport({ db, storage }, job.data.exportId),
+  { connection, concurrency: 2 },
+);
+
+for (const w of [systemWorker, extractionWorker, emailWorker, webhookWorker, exportWorker]) {
   w.on('failed', (job, err) =>
     logger.warn({ queue: w.name, jobId: job?.id, err: err.message }, 'Job failed'),
   );
@@ -159,6 +168,7 @@ async function shutdown(signal: string) {
     extractionWorker.close(),
     emailWorker.close(),
     webhookWorker.close(),
+    exportWorker.close(),
   ]);
   await Promise.allSettled([systemQueue.close(), webhookQueue.close(), jobs.close()]);
   mailer.close();

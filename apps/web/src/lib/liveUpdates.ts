@@ -53,4 +53,12 @@ export function useLiveUpdates() {
   );
   useSocketEvent('stock.changed', stock);
   useSocketEvent('product.changed', stock);
+  // An Admin changed the organisation's settings: timezone, currency, N or K.
+  useSocketEvent(
+    'org.changed',
+    useCallback(
+      () => dispatch(baseApi.util.invalidateTags(['Me', 'Settings', 'Returns', 'Reports'])),
+      [dispatch],
+    ),
+  );
 }

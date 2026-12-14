@@ -34,10 +34,13 @@ const WORK: NavItem[] = [
 ];
 
 const ADMIN: NavItem[] = [
+  { to: '/reports', label: 'Reports', icon: '📊', permission: 'reports:view' },
   { to: '/rules', label: 'Approval rules', icon: '⚖️', permission: 'rules:manage' },
   { to: '/users', label: 'Users', icon: '🧑‍💼', permission: 'users:manage' },
   { to: '/api-keys', label: 'API keys', icon: '🔑', permission: 'apiKeys:manage' },
   { to: '/webhooks', label: 'Webhooks', icon: '🔔', permission: 'webhooks:manage' },
+  { to: '/audit', label: 'Audit history', icon: '🕘', permission: 'audit:view' },
+  { to: '/settings', label: 'Settings', icon: '⚙️', permission: 'settings:manage' },
 ];
 
 export function AppLayout() {

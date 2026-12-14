@@ -1,16 +1,17 @@
 import { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
-import { QUEUES, type EmailJob, type WebhookJob } from '../jobs/queues.js';
+import { QUEUES, type EmailJob, type ExportJob, type WebhookJob } from '../jobs/queues.js';
 import { logger } from './logger.js';
 
 /**
- * Background work started by a request: webhook deliveries and emails. The API and the
+ * Background work started by a request: webhook deliveries, emails and CSV exports. The API and the
  * seed hand these to BullMQ; tests use a recording sink. Without a sink (scripts) nothing is
  * queued, and webhook deliveries are still picked up by the worker's sweeper.
  */
 export interface JobSink {
   deliverWebhook(job: WebhookJob, delayMs?: number): Promise<void>;
   sendEmail(job: EmailJob): Promise<void>;
+  runExport(job: ExportJob): Promise<void>;
 }
 
 let sink: JobSink | null = null;
@@ -34,6 +35,7 @@ export function queueJob(what: string, fn: (s: JobSink) => Promise<void>) {
 export function bullJobSink(connection: Redis): JobSink & { close(): Promise<void> } {
   const webhooks = new Queue<WebhookJob>(QUEUES.webhooks, { connection });
   const email = new Queue<EmailJob>(QUEUES.email, { connection });
+  const exports = new Queue<ExportJob>(QUEUES.exports, { connection });
   return {
     async deliverWebhook(job, delayMs = 0) {
       // A duplicate job (from the sweeper) is harmless: the delivery row is claimed with one
@@ -52,8 +54,18 @@ export function bullJobSink(connection: Redis): JobSink & { close(): Promise<voi
         removeOnFail: 5000,
       });
     },
+    async runExport(job) {
+      // One job per export; a crashed worker leaves it "running" and the export is retried.
+      await exports.add('export', job, {
+        jobId: `export-${job.exportId}`,
+        attempts: 2,
+        backoff: { type: 'fixed', delay: 5_000 },
+        removeOnComplete: 1000,
+        removeOnFail: 1000,
+      });
+    },
     async close() {
-      await Promise.allSettled([webhooks.close(), email.close()]);
+      await Promise.allSettled([webhooks.close(), email.close(), exports.close()]);
     },
   };
 }
@@ -61,6 +73,7 @@ export function bullJobSink(connection: Redis): JobSink & { close(): Promise<voi
 export function recordingJobSink() {
   const webhooks: { job: WebhookJob; delayMs: number }[] = [];
   const emails: EmailJob[] = [];
+  const exports: ExportJob[] = [];
   const s: JobSink = {
     async deliverWebhook(job, delayMs = 0) {
       webhooks.push({ job, delayMs });
@@ -68,6 +81,9 @@ export function recordingJobSink() {
     async sendEmail(job) {
       emails.push(job);
     },
+    async runExport(job) {
+      exports.push(job);
+    },
   };
-  return { sink: s, webhooks, emails };
+  return { sink: s, webhooks, emails, exports };
 }

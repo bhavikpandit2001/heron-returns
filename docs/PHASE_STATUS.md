@@ -12,10 +12,10 @@
 | 3 | [Workflow & rules](phases/phase-3-workflow-rules.md) | ✅ Done | 2026-12-14 | 2026-12-14 | Native: api 211/211 (35 date/rule unit, 21 Phase 3 integration), web 9/9 | Full lifecycle checked in the browser. Docker run in Phase 7 |
 | 4 | [List, realtime, concurrency](phases/phase-4-list-realtime.md) | ✅ Done | 2026-12-14 | 2026-12-14 | Native: api 229/229 (17 Phase 4 integration incl. two API instances over Redis), web 9/9 | Live updates and presence checked in the browser. 200k-row timing and Docker in Phase 7 |
 | 5 | [Integrations](phases/phase-5-integrations.md) | ✅ Done | 2026-12-14 | 2026-12-14 | Native: api 249/249 (20 Phase 5 integration), web 9/9 | API key, signed webhooks and every email checked by hand (Mailpit). Docker run in Phase 7 |
-| 6 | [Admin features](phases/phase-6-admin-features.md) | ⬜ Not started | — | — | — | |
+| 6 | [Admin features](phases/phase-6-admin-features.md) | ✅ Done | 2026-12-14 | 2026-12-15 | Native: api 265/265 (15 Phase 6 integration), web 9/9 | 200k-row export measured (flat memory); pages checked in the browser. Docker run in Phase 7 |
 | 7 | [Scale & submission](phases/phase-7-scale-submission.md) | ⬜ Not started | — | — | — | |
 
-**Overall progress:** 6 / 8 phases done
+**Overall progress:** 7 / 8 phases done
 
 ---
 
@@ -27,6 +27,11 @@
 - Delivered: ...
 - Deviations / left out: ...
 -->
+
+### 2026-12-15 — Phase 6: Admin features → ✅ Done
+- Tests (native MySQL 8.4 + Memurai + SeaweedFS): api 265 passed, 0 failed; web 9 passed. Lint, typecheck, Prettier, builds clean; migration rolls back and reapplies.
+- Delivered: reports by month in the organisation's timezone (returns by reason with value, units inspected resellable vs not, days approval → refund, overdue now) with charts and tables; CSV export of any filtered return list as a background job with progress and download; audit history with filters, API-key actors and before/after changes; organisation settings (timezone, currency, N, K) validated, audited and pushed live; `seed:bulk` (200k returns). A 200k-row export takes about 10 s with flat memory.
+- Deviations: exports downloaded through the API rather than a presigned link; each person sees only their own exports; report totals per currency. See the phase file.
 
 ### 2026-12-14 — Phase 5: Integrations → ✅ Done
 - Tests (native MySQL 8.4 + Memurai + SeaweedFS + Mailpit): api 249 passed, 0 failed; web 9 passed. Lint, typecheck, Prettier, builds clean; migration rolls back and reapplies.

@@ -17,10 +17,12 @@
     "test": "vitest run",
     "setup": "node dist/scripts/setup.js",
     "db:reset": "tsx --env-file=dev.env src/scripts/reset.ts",
+    "seed:bulk": "tsx --env-file=dev.env src/scripts/seedBulk.ts",
     "fixtures": "tsx test/fixtures/write.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1189.0",
+    "@aws-sdk/lib-storage": "^3.1189.0",
     "@aws-sdk/s3-request-presigner": "^3.1189.0",
     "@heron/shared": "*",
     "@socket.io/redis-adapter": "^8.3.0",

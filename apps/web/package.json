@@ -23,6 +23,7 @@
   "dependencies": {
     "@heron/shared": "*",
     "@hookform/resolvers": "^7.0.16",
+    "@mantine/charts": "^9.9.1",
     "@mantine/core": "^9.9.1",
     "@mantine/hooks": "^9.9.1",
     "@mantine/notifications": "^9.9.1",
@@ -32,6 +33,7 @@
     "react-hook-form": "^7.93.0",
     "react-redux": "^9.3.1",
     "react-router-dom": "^7.18.7",
+    "recharts": "^3.11.3",
     "socket.io-client": "^4.8.4"
   }
 }

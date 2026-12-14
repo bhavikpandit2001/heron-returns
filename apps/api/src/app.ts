@@ -22,6 +22,10 @@ import { returnsRouter } from './modules/returns/returns.routes.js';
 import type { DocumentStorage } from './modules/returns/storage.js';
 import { usersRouter } from './modules/users/users.routes.js';
 import { rulesRouter } from './modules/workflow/rules.routes.js';
+import { auditRouter } from './modules/audit/audit.routes.js';
+import { exportsRouter } from './modules/exports/exports.routes.js';
+import { reportsRouter } from './modules/reports/reports.routes.js';
+import { settingsRouter } from './modules/settings/settings.routes.js';
 import { webhooksRouter } from './modules/webhooks/webhooks.routes.js';
 import { workflowRouter } from './modules/workflow/workflow.routes.js';
 import swaggerUi from 'swagger-ui-express';
@@ -153,6 +157,10 @@ export function createApp(opts: AppOptions): Express {
   signedIn.use('/returns', workflowRouter({ db: opts.db, now: opts.now }));
   signedIn.use('/rules', rulesRouter({ db: opts.db }));
   signedIn.use('/api-keys', apiKeysRouter({ db: opts.db }));
+  signedIn.use('/settings', settingsRouter({ db: opts.db }));
+  signedIn.use('/audit', auditRouter({ db: opts.db }));
+  signedIn.use('/reports', reportsRouter({ db: opts.db, now: opts.now }));
+  signedIn.use('/exports', exportsRouter({ db: opts.db, storage: opts.storage }));
   signedIn.use('/webhooks', webhooksRouter({ db: opts.db, encryptionKey: opts.addressKey }));
   api.use(signedIn);
 
