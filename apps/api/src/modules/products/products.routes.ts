@@ -76,7 +76,7 @@ const toMovementDto = (r: MovementRow): StockMovementDto => ({
   createdAt: isoRequired(r.created_at),
 });
 
-const productListQuery = listQuerySchema.extend({
+export const productListQuery = listQuerySchema.extend({
   category: z.enum(PRODUCT_CATEGORIES).optional(),
 });
 

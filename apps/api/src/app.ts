@@ -15,7 +15,7 @@ import { healthRouter, type ReadinessChecks } from './modules/health/health.js';
 import { apiKeysRouter } from './modules/apiKeys/apiKeys.routes.js';
 import { productsRouter } from './modules/products/products.routes.js';
 import type { LimiterFactory } from './modules/publicApi/apiKeyAuth.js';
-import { openApiDocument } from './modules/publicApi/openapi.js';
+import { appOpenApiDocument } from './modules/docs/appOpenapi.js';
 import { publicApiRouter } from './modules/publicApi/publicApi.routes.js';
 import type { ExtractionQueue } from './modules/returns/extractionQueue.js';
 import { returnsRouter } from './modules/returns/returns.routes.js';
@@ -50,6 +50,11 @@ export interface AppOptions {
   /** Per-API-key rate limiters (Redis-backed in the server, shared by all containers). */
   apiKeyLimiter?: LimiterFactory;
 }
+
+const SWAGGER_URLS = [
+  { url: '/api/v1/openapi.json', name: 'Public API (API keys)' },
+  { url: '/api/openapi.json', name: 'App API (signed in)' },
+];
 
 export function createApp(opts: AppOptions): Express {
   const app = express();
@@ -100,13 +105,26 @@ export function createApp(opts: AppOptions): Express {
           new RateLimiterMemory({ keyPrefix: `apikey:${points}`, points, duration: 60 })),
     }),
   );
-  // Its documentation (Swagger UI reads /api/v1/openapi.json).
+  // Documentation: Swagger UI with both APIs (a selector at the top right).
+  app.get('/api/openapi.json', (_req, res) => {
+    res.json(appOpenApiDocument());
+  });
   app.use(
     '/api/docs',
     swaggerUi.serve,
-    swaggerUi.setup(openApiDocument(), {
+    swaggerUi.setup(undefined, {
       customSiteTitle: 'Heron Returns API',
-      swaggerOptions: { persistAuthorization: false },
+      explorer: true,
+      swaggerOptions: {
+        urls: SWAGGER_URLS,
+        persistAuthorization: false,
+        // The app API needs the CSRF header on changes (see core/auth/csrf.ts); the public
+        // API ignores it. Runs in the browser.
+        requestInterceptor: (req: { headers: Record<string, string> }) => {
+          req.headers['X-Heron-Csrf'] = '1';
+          return req;
+        },
+      },
     }),
   );
 

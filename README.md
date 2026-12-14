@@ -24,7 +24,7 @@ The first build takes a few minutes. When it finishes:
 | App (through the load balancer) | http://localhost:8080 |
 | API liveness / readiness | http://localhost:8080/healthz · http://localhost:8080/readyz |
 | Mailpit (caught emails) | http://localhost:8025 |
-| Public API documentation (Swagger UI) | http://localhost:8080/api/docs |
+| API documentation (Swagger UI: public API and app API) | http://localhost:8080/api/docs |
 
 `docker compose ps` should show `lb`, `api1`, `api2`, `worker`, `web`, `mysql`, `redis`, `s3`
 and `mailpit` running, and `setup` exited with code 0 (it creates the storage bucket and runs
@@ -116,6 +116,13 @@ and use the task role.
 
 Partner systems use the API under `/api/v1`, described in OpenAPI 3.1 at
 `/api/v1/openapi.json` and browsable at <http://localhost:8080/api/docs>.
+
+The same page also describes the **app API** (choose "App API (signed in)" at the top right):
+every endpoint the web app uses under `/api`, at `/api/openapi.json`, with the roles allowed
+for each. It uses the session cookie: sign in to the app in the same browser and "Try it out"
+works (the page adds the CSRF header). Requests are described from the Zod schemas that
+validate them, responses from the shared TypeScript types (`npm run docs:types -w @heron/api`
+regenerates them; a test fails if they're stale, or if a route isn't documented).
 
 1. Sign in as `admin@northwind.test`, open **API keys** and create a key. It's shown once.
 2. Call the API with it:

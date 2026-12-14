@@ -4,7 +4,11 @@ import { env } from '../../config/env.js';
 import { addDays, dateInZone } from '../../core/dates.js';
 import { createS3 } from '../../core/s3.js';
 import { recordAudit } from '../../modules/audit/audit.js';
-import { processExtraction } from '../../modules/returns/extraction.service.js';
+import {
+  markFailed,
+  PermanentExtractionError,
+  processExtraction,
+} from '../../modules/returns/extraction.service.js';
 import { documentKey, s3Storage } from '../../modules/returns/storage.js';
 import {
   workflowService,
@@ -73,6 +77,8 @@ interface ReturnSeed {
   steps: Step[];
   /** The state the steps must end in: a check that the rules still decide as intended. */
   expect: string;
+  /** Upload a damaged file instead, so reading the form fails (as it would in the app). */
+  damagedFile?: boolean;
 }
 
 const NORTHWIND_RULES: RuleSeed[] = [
@@ -154,9 +160,33 @@ const BLUEPEAK_RULES: RuleSeed[] = [
       priority: 'normal',
     },
   },
+  {
+    name: 'Late change of mind',
+    combinator: 'and',
+    conditions: [
+      { field: 'reason', operator: 'eq', value: 'changed_mind' },
+      { field: 'daysSinceDelivery', operator: 'gt', value: 21 },
+    ],
+    outcome: {
+      type: 'reject',
+      rejectReason: 'Change-of-mind returns are accepted for 21 days after delivery.',
+    },
+  },
 ];
 
 const NORTHWIND_RETURNS: ReturnSeed[] = [
+  {
+    order: 'NW-600131',
+    customer: 'Ana Souza',
+    uploaded: 0,
+    deliveredBefore: 2,
+    reason: 'Damaged',
+    items: [['BE-0102', 1]],
+    by: 'agent2',
+    steps: [],
+    expect: 'requested',
+    damagedFile: true,
+  },
   {
     order: 'NW-600112',
     customer: 'Taylor Brooks',
@@ -339,6 +369,18 @@ const NORTHWIND_RETURNS: ReturnSeed[] = [
 
 const BLUEPEAK_RETURNS: ReturnSeed[] = [
   {
+    order: 'BP-77131',
+    customer: 'Jamie Rivera',
+    uploaded: 0,
+    deliveredBefore: 3,
+    reason: 'Damaged',
+    items: [['AP-1408', 1]],
+    by: 'agent2',
+    steps: [],
+    expect: 'requested',
+    damagedFile: true,
+  },
+  {
     order: 'BP-77120',
     customer: 'Jamie Rivera',
     uploaded: 1,
@@ -414,6 +456,54 @@ const STEP_AFTER = {
   refund: 5 * DAY,
 } as const;
 
+/**
+ * The demo approval rules for one organisation, only if it has none yet (rules are ordered,
+ * so adding them on top of someone's own rules would change what decides). Each creation is
+ * audited as done by the organisation's first Admin. Also used by `seed:rules`.
+ */
+export async function seedRules(knex: Knex, org: { id: number; slug: string }): Promise<number> {
+  const [ruleAgg] = await knex('approval_rules').where({ org_id: org.id }).count({ n: '*' });
+  if (Number(ruleAgg?.n ?? 0) > 0) return 0;
+  const users = await knex('users').where({ org_id: org.id }).select('id', 'email');
+  const userId = (local: Local) => {
+    const u = users.find((x) => x.email === `${local}@${org.slug}.test`);
+    if (!u) throw new Error(`Seed user ${local}@${org.slug}.test is missing`);
+    return Number(u.id);
+  };
+  const rules = org.slug === 'northwind' ? NORTHWIND_RULES : BLUEPEAK_RULES;
+  for (const [i, r] of rules.entries()) {
+    const o = r.outcome;
+    const [ruleId] = await knex('approval_rules').insert({
+      org_id: org.id,
+      name: r.name,
+      position: i + 1,
+      enabled: r.enabled ?? true,
+      combinator: r.combinator,
+      conditions: JSON.stringify(r.conditions),
+      outcome: o.type,
+      approvals_required: o.type === 'require_approval' ? o.approvalsRequired : null,
+      approver_group: o.type === 'require_approval' ? o.approverGroup : null,
+      priority: o.type === 'require_approval' ? o.priority : null,
+      reject_reason: o.type === 'reject' ? o.rejectReason : null,
+      created_by_user_id: userId('admin'),
+    });
+    if (o.type === 'require_approval' && o.users?.length) {
+      await knex('approval_rule_users').insert(
+        o.users.map((u) => ({ rule_id: ruleId, user_id: userId(u) })),
+      );
+    }
+    await recordAudit(knex, {
+      orgId: org.id,
+      actor: { type: 'user', userId: userId('admin') },
+      entityType: 'approval_rule',
+      entityId: Number(ruleId),
+      action: 'created',
+      changes: { name: r.name, conditions: r.conditions, outcome: r.outcome },
+    });
+  }
+  return rules.length;
+}
+
 export async function seed(knex: Knex): Promise<void> {
   const config = env();
   const storage = s3Storage(createS3(config), config.S3_BUCKET);
@@ -450,40 +540,7 @@ export async function seed(knex: Knex): Promise<void> {
     };
 
     // ---------- Rules ----------
-    const [ruleAgg] = await knex('approval_rules').where({ org_id: orgId }).count({ n: '*' });
-    if (Number(ruleAgg?.n ?? 0) === 0) {
-      const rules = org.slug === 'northwind' ? NORTHWIND_RULES : BLUEPEAK_RULES;
-      for (const [i, r] of rules.entries()) {
-        const o = r.outcome;
-        const [ruleId] = await knex('approval_rules').insert({
-          org_id: orgId,
-          name: r.name,
-          position: i + 1,
-          enabled: r.enabled ?? true,
-          combinator: r.combinator,
-          conditions: JSON.stringify(r.conditions),
-          outcome: o.type,
-          approvals_required: o.type === 'require_approval' ? o.approvalsRequired : null,
-          approver_group: o.type === 'require_approval' ? o.approverGroup : null,
-          priority: o.type === 'require_approval' ? o.priority : null,
-          reject_reason: o.type === 'reject' ? o.rejectReason : null,
-          created_by_user_id: actor('admin').userId,
-        });
-        if (o.type === 'require_approval' && o.users?.length) {
-          await knex('approval_rule_users').insert(
-            o.users.map((u) => ({ rule_id: ruleId, user_id: actor(u).userId })),
-          );
-        }
-        await recordAudit(knex, {
-          orgId,
-          actor: { type: 'user', userId: actor('admin').userId },
-          entityType: 'approval_rule',
-          entityId: Number(ruleId),
-          action: 'created',
-          changes: { name: r.name, conditions: r.conditions, outcome: r.outcome },
-        });
-      }
-    }
+    await seedRules(knex, { id: orgId, slug: org.slug });
 
     // ---------- Returns ----------
     const [existing] = await knex('returns').where({ org_id: orgId }).count({ n: '*' });
@@ -499,7 +556,7 @@ export async function seed(knex: Knex): Promise<void> {
       const totalMinor = r.items.reduce((sum, [sku, qty]) => sum + PRICES[sku]!.minor * qty, 0);
       const money = (minor: number) =>
         org.currency === 'GBP' ? `£${(minor / 100).toFixed(2)}` : `USD ${(minor / 100).toFixed(2)}`;
-      const pdf = returnFormPdf({
+      const form = returnFormPdf({
         orderNumber: r.order,
         customer: r.customer,
         delivered,
@@ -513,6 +570,8 @@ export async function seed(knex: Knex): Promise<void> {
         total: money(totalMinor),
         notes: r.notes,
       });
+      // A file that starts like a PDF but is cut short, as from a failed download.
+      const pdf = r.damagedFile ? form.subarray(0, 300) : form;
 
       let returnId = 0;
       await at(uploadedAt, async () => {
@@ -547,7 +606,12 @@ export async function seed(knex: Knex): Promise<void> {
           changes: { document: `return-${r.order}.pdf`, sizeBytes: pdf.length },
         });
         // The real reader: values, confidence, customer and product links.
-        await processExtraction(knex, storage, { orgId, returnId });
+        try {
+          await processExtraction(knex, storage, { orgId, returnId });
+        } catch (err) {
+          if (!(r.damagedFile && err instanceof PermanentExtractionError)) throw err;
+          await markFailed(knex, orgId, returnId, err.message);
+        }
       });
 
       for (const step of r.steps) {

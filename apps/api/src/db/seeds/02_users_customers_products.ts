@@ -132,8 +132,62 @@ const PRODUCTS: { sku: string; name: string; category: ProductCategory; stock: n
   { sku: 'OT-9001', name: 'Gift card holder', category: 'other', stock: 500 },
 ];
 
-export async function seed(knex: Knex): Promise<void> {
+/**
+ * The demo customers, in several timezones, most with an encrypted address. Safe to run
+ * again: existing customers (same email) keep their address. Also used by `seed:customers`.
+ */
+export async function seedCustomers(knex: Knex, orgId: number): Promise<void> {
   const config = env();
+  const aad = `customer-address:org:${orgId}`;
+  await knex('customers')
+    .insert(
+      CUSTOMERS.map((c) => ({
+        org_id: orgId,
+        name: c.name,
+        email: c.email,
+        timezone: c.timezone,
+        address_enc: c.address ? encryptJson(config.ADDRESS_ENCRYPTION_KEY, c.address, aad) : null,
+        address_updated_at: c.address ? knex.fn.now(3) : null,
+      })),
+    )
+    .onConflict(['org_id', 'email'])
+    .merge(['name', 'timezone']);
+}
+
+/**
+ * The demo products with opening stock. Adds missing SKUs only; existing products keep their
+ * stock. Also used by `seed:products`.
+ */
+export async function seedProducts(knex: Knex, orgId: number): Promise<void> {
+  // New products only: opening stock is recorded as a movement, like any other change.
+  const existing = new Set(
+    (await knex('products').where({ org_id: orgId }).pluck('sku')) as string[],
+  );
+  for (const p of PRODUCTS.filter((p) => !existing.has(p.sku))) {
+    await knex.transaction(async (trx) => {
+      const [id] = await trx('products').insert({
+        org_id: orgId,
+        sku: p.sku,
+        name: p.name,
+        category: p.category,
+        stock: p.stock,
+      });
+      if (p.stock > 0) {
+        await trx('stock_movements').insert({
+          org_id: orgId,
+          product_id: id,
+          type: 'adjustment',
+          quantity: p.stock,
+          stock_after: p.stock,
+          reason: 'Opening stock',
+          actor_type: 'system',
+        });
+      }
+    });
+  }
+}
+
+export async function seed(knex: Knex): Promise<void> {
   const passwordHash = await hashPassword(DEMO_PASSWORD);
   const orgs = await knex('organisations')
     .whereIn('slug', ['northwind', 'bluepeak'])
@@ -157,48 +211,8 @@ export async function seed(knex: Knex): Promise<void> {
       .onConflict('email')
       .merge(['name', 'role', 'timezone', 'password_hash', 'is_active']);
 
-    const aad = `customer-address:org:${orgId}`;
-    await knex('customers')
-      .insert(
-        CUSTOMERS.map((c) => ({
-          org_id: orgId,
-          name: c.name,
-          email: c.email,
-          timezone: c.timezone,
-          address_enc: c.address
-            ? encryptJson(config.ADDRESS_ENCRYPTION_KEY, c.address, aad)
-            : null,
-          address_updated_at: c.address ? knex.fn.now(3) : null,
-        })),
-      )
-      .onConflict(['org_id', 'email'])
-      .merge(['name', 'timezone']);
+    await seedCustomers(knex, orgId);
 
-    // New products only: opening stock is recorded as a movement, like any other change.
-    const existing = new Set(
-      (await knex('products').where({ org_id: orgId }).pluck('sku')) as string[],
-    );
-    for (const p of PRODUCTS.filter((p) => !existing.has(p.sku))) {
-      await knex.transaction(async (trx) => {
-        const [id] = await trx('products').insert({
-          org_id: orgId,
-          sku: p.sku,
-          name: p.name,
-          category: p.category,
-          stock: p.stock,
-        });
-        if (p.stock > 0) {
-          await trx('stock_movements').insert({
-            org_id: orgId,
-            product_id: id,
-            type: 'adjustment',
-            quantity: p.stock,
-            stock_after: p.stock,
-            reason: 'Opening stock',
-            actor_type: 'system',
-          });
-        }
-      });
-    }
+    await seedProducts(knex, orgId);
   }
 }

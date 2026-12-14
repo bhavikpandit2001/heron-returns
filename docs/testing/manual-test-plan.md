@@ -1,6 +1,7 @@
 # Manual test plan
 
-Hands-on checks with the seeded demo data. Add a section when each phase lands, and
+Hands-on checks with the seeded demo data. To test every flow from an empty organisation
+instead, follow [walkthrough.md](walkthrough.md). Add a section when each phase lands, and
 re-run the earlier sections before marking a phase ✅ (quick regression).
 
 | Phase | Sections |
@@ -236,6 +237,7 @@ In PowerShell, call the API through the web app's proxy. Put the key in a variab
 | 16.1 | Menu → **API keys** → New API key "Online shop", Read and write, 120 | Dialog shows the whole key once, with Copy and a curl example; the list then shows only `hr_live_xxxxxxxx_…` |
 | 16.2 | Agent or Warehouse types `/api-keys` in the address bar | "You don't have access to this page"; no menu item |
 | 16.3 | Open <http://localhost:5173/api/docs> | Swagger UI listing the 6 endpoints, with the rate limit and webhook signing explained at the top |
+| 16.3a | On the same page, choose **App API (signed in)** at the top right; while signed in to the app, open `GET /auth/me` → **Try it out** → **Execute** | Every app endpoint grouped by area, each with the roles allowed; the call answers 200 with your user |
 | 16.4 | `curl.exe -i http://localhost:5173/api/v1/returns?limit=2` with the key | 200, two returns in snake_case, `next_cursor`, and `X-RateLimit-Limit: 120` / `X-RateLimit-Remaining` headers |
 | 16.5 | Repeat with `&cursor=<next_cursor>` until `next_cursor` is null | Every return once, none repeated |
 | 16.6 | `.../returns?state=refunded&changed_since=2026-01-01T00:00:00Z` | Only refunded returns |

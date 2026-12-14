@@ -13,7 +13,7 @@
 | 4 | [List, realtime, concurrency](phases/phase-4-list-realtime.md) | ✅ Done | 2026-12-14 | 2026-12-14 | Native: api 229/229 (17 Phase 4 integration incl. two API instances over Redis), web 9/9 | Live updates and presence checked in the browser. 200k-row timing and Docker in Phase 7 |
 | 5 | [Integrations](phases/phase-5-integrations.md) | ✅ Done | 2026-12-14 | 2026-12-14 | Native: api 249/249 (20 Phase 5 integration), web 9/9 | API key, signed webhooks and every email checked by hand (Mailpit). Docker run in Phase 7 |
 | 6 | [Admin features](phases/phase-6-admin-features.md) | ✅ Done | 2026-12-14 | 2026-12-15 | Native: api 265/265 (15 Phase 6 integration), web 9/9 | 200k-row export measured (flat memory); pages checked in the browser. Docker run in Phase 7 |
-| 7 | [Scale & submission](phases/phase-7-scale-submission.md) | ⬜ Not started | — | — | — | |
+| 7 | [Scale & submission](phases/phase-7-scale-submission.md) | 🟨 In progress | 2026-12-15 | — | — | |
 
 **Overall progress:** 7 / 8 phases done
 
