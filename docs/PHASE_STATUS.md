@@ -9,13 +9,13 @@
 | 0 | [Foundations](phases/phase-0-foundations.md) | ✅ Done | 2026-12-14 | 2026-12-14 | Native: health/readiness, migrations and seed against MySQL 8.4 + Memurai | Compose stack written; Docker boot checked in Phase 7 |
 | 1 | [Core domain](phases/phase-1-core-domain.md) | ✅ Done | 2026-12-14 | 2026-12-14 | Native: api 52/53 (only S3 check: S3 not installed yet), web 7/7 | All 19 integration tests pass. Docker run in Phase 7 |
 | 2 | [Returns & extraction](phases/phase-2-returns-extraction.md) | ✅ Done | 2026-12-14 | 2026-12-14 | Native: api 154/154 (83 extraction, 18 Phase 2 integration), web 7/7 | Upload → read → correct works in the browser. Docker run in Phase 7 |
-| 3 | [Workflow & rules](phases/phase-3-workflow-rules.md) | ⬜ Not started | — | — | — | |
+| 3 | [Workflow & rules](phases/phase-3-workflow-rules.md) | ✅ Done | 2026-12-14 | 2026-12-14 | Native: api 211/211 (35 date/rule unit, 21 Phase 3 integration), web 9/9 | Full lifecycle checked in the browser. Docker run in Phase 7 |
 | 4 | [List, realtime, concurrency](phases/phase-4-list-realtime.md) | ⬜ Not started | — | — | — | |
 | 5 | [Integrations](phases/phase-5-integrations.md) | ⬜ Not started | — | — | — | |
 | 6 | [Admin features](phases/phase-6-admin-features.md) | ⬜ Not started | — | — | — | |
 | 7 | [Scale & submission](phases/phase-7-scale-submission.md) | ⬜ Not started | — | — | — | |
 
-**Overall progress:** 3 / 8 phases done
+**Overall progress:** 4 / 8 phases done
 
 ---
 
@@ -27,6 +27,11 @@
 - Delivered: ...
 - Deviations / left out: ...
 -->
+
+### 2026-12-14 — Phase 3: Workflow & rules → ✅ Done
+- Tests (native MySQL 8.4 + Memurai + SeaweedFS): api 211 passed, 0 failed; web 9 passed. Lint, typecheck, Prettier, builds clean; migration rolls back and reapplies.
+- Delivered: approval rules (conditions on value, reason, category, days since delivery; AND/OR; require 1–3 approvals from Agents, Admins or named people with a priority, or reject) with add, edit, reorder, turn off, delete and audit; submit with completeness and return-window checks (customer timezone); approvals by different people, never the submitter; hold, reject, resubmit re-running the rules; admin reassignment; receive with refund due date (organisation timezone); inspection with restock; refund; overdue flag; history; "Waiting for my approval" list; seed with rules and returns in every state; `db:reset` for development.
+- Deviations: rule conditions stored as JSON on the rule; history read from the audit log; up/down reordering; approvers fixed at submission. See the phase file.
 
 ### 2026-12-14 — Phase 2: Returns & extraction → ✅ Done
 - Tests (native MySQL 8.4 + Memurai + SeaweedFS): api 154 passed, 0 failed; web 7 passed. Lint, typecheck, Prettier, builds clean.

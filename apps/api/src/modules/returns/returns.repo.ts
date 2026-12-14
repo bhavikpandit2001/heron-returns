@@ -1,5 +1,9 @@
 import {
+  can,
   WAREHOUSE_VISIBLE_STATES,
+  type ApprovalDecision,
+  type ApprovalDto,
+  type Priority,
   type ExtractionField,
   type FieldExtraction,
   type ItemExtraction,
@@ -12,6 +16,7 @@ import {
   type Role,
 } from '@heron/shared';
 import type { Knex } from 'knex';
+import { isOverdue, returnWindow } from '../../core/dates.js';
 import { iso, isoRequired, scoped } from '../../core/tenancy.js';
 
 export interface ReturnRow {
@@ -38,7 +43,35 @@ export interface ReturnRow {
   created_by_name: string;
   created_at: Date;
   updated_at: Date;
+  priority: Priority | null;
+  submission_round: number;
+  submitted_by_user_id: number | null;
+  submitted_by_name: string | null;
+  submitted_at: Date | null;
+  decided_by_rule_id: number | null;
+  decided_rule: string | { id: number; name: string } | null;
+  approvals_required: number | null;
+  approved_at: Date | null;
+  rejection_reason: string | null;
+  hold_comment: string | null;
+  received_at: Date | null;
+  refund_due_date: string | null;
+  inspected_at: Date | null;
+  refunded_at: Date | null;
+  refund_reference: string | null;
+  customer_timezone: string | null;
+  org_timezone: string;
+  org_return_window_days: number;
 }
+
+/** Who is looking: approval buttons and visibility depend on it. */
+export interface Viewer {
+  userId: number;
+  role: Role;
+}
+
+/** States in which a refund can be overdue. */
+const AWAITING_REFUND: ReturnState[] = ['received', 'inspected'];
 
 const num = (v: number | string | null) => (v === null ? null : Number(v));
 
@@ -53,14 +86,20 @@ export function selectReturn(q: Knex.QueryBuilder) {
   return q
     .leftJoin('customers', 'customers.id', 'returns.customer_id')
     .join('users', 'users.id', 'returns.created_by_user_id')
+    .leftJoin('users as submitter', 'submitter.id', 'returns.submitted_by_user_id')
+    .join('organisations', 'organisations.id', 'returns.org_id')
     .select(
       'returns.*',
       'customers.name as customer_display_name',
+      'customers.timezone as customer_timezone',
       'users.name as created_by_name',
+      'submitter.name as submitted_by_name',
+      'organisations.timezone as org_timezone',
+      'organisations.return_window_days as org_return_window_days',
     );
 }
 
-export function toSummary(r: ReturnRow): ReturnSummaryDto {
+export function toSummary(r: ReturnRow, now = new Date()): ReturnSummaryDto {
   return {
     id: Number(r.id),
     state: r.state,
@@ -74,7 +113,77 @@ export function toSummary(r: ReturnRow): ReturnSummaryDto {
     currency: r.currency,
     reason: r.reason,
     category: r.category,
+    priority: r.priority,
+    refundDueDate: r.refund_due_date,
+    overdue:
+      AWAITING_REFUND.includes(r.state) &&
+      r.refund_due_date !== null &&
+      isOverdue(r.refund_due_date, r.org_timezone, now),
     createdAt: isoRequired(r.created_at),
+  };
+}
+
+const parseJson = <T>(v: string | T | null): T | null =>
+  typeof v === 'string' ? (JSON.parse(v) as T) : v;
+
+async function loadApproval(
+  db: Knex | Knex.Transaction,
+  row: ReturnRow,
+  viewer: Viewer,
+): Promise<ApprovalDto | null> {
+  if (row.submission_round === 0) return null;
+  const orgId = row.org_id;
+  const [approvers, decisions] = await Promise.all([
+    scoped(db, 'return_approvers', orgId)
+      .where('return_approvers.return_id', row.id)
+      .join('users', 'users.id', 'return_approvers.user_id')
+      .orderBy('users.name')
+      .select('users.id', 'users.name', 'users.role'),
+    scoped(db, 'return_approvals', orgId)
+      .where({ 'return_approvals.return_id': row.id, round: row.submission_round })
+      .join('users', 'users.id', 'return_approvals.user_id')
+      .orderBy('return_approvals.id')
+      .select(
+        'users.id as user_id',
+        'users.name',
+        'return_approvals.decision',
+        'return_approvals.comment',
+        'return_approvals.created_at',
+      ),
+  ]);
+  const required = row.approvals_required ?? 0;
+  const decided = new Set(decisions.map((d) => Number(d.user_id)));
+  const approvalsGiven = decisions.filter((d) => d.decision === 'approve').length;
+  const pending = row.state === 'pending_approval';
+  const stillAble = approvers.filter(
+    (a) => !decided.has(Number(a.id)) && Number(a.id) !== Number(row.submitted_by_user_id),
+  ).length;
+  return {
+    round: row.submission_round,
+    required,
+    priority: row.priority,
+    // The name as it was when the rule decided; the id is null once the rule is deleted.
+    rule: row.decided_rule
+      ? {
+          id: row.decided_by_rule_id === null ? null : Number(row.decided_by_rule_id),
+          name: parseJson<{ name: string }>(row.decided_rule)!.name,
+        }
+      : null,
+    approvers: approvers.map((a) => ({ id: Number(a.id), name: a.name, role: a.role })),
+    decisions: decisions.map((d) => ({
+      user: { id: Number(d.user_id), name: d.name },
+      decision: d.decision as ApprovalDecision,
+      comment: d.comment,
+      at: isoRequired(d.created_at),
+    })),
+    approvalsGiven,
+    canAct:
+      pending &&
+      can(viewer.role, 'returns:approve') &&
+      viewer.userId !== Number(row.submitted_by_user_id) &&
+      approvers.some((a) => Number(a.id) === viewer.userId) &&
+      !decided.has(viewer.userId),
+    stuck: pending && approvalsGiven + stillAble < required,
   };
 }
 
@@ -82,14 +191,15 @@ export async function loadReturn(
   db: Knex | Knex.Transaction,
   orgId: number,
   id: number,
-  role: Role,
+  viewer: Viewer,
+  now = new Date(),
 ): Promise<ReturnDto | null> {
   const row = (await selectReturn(
-    visibleReturns(db, orgId, role).where('returns.id', id),
+    visibleReturns(db, orgId, viewer.role).where('returns.id', id),
   ).first()) as ReturnRow | undefined;
   if (!row) return null;
 
-  const [items, documents, extractions] = await Promise.all([
+  const [items, documents, extractions, approval] = await Promise.all([
     scoped(db, 'return_items', orgId)
       .where('return_items.return_id', id)
       .leftJoin('products', 'products.id', 'return_items.product_id')
@@ -102,6 +212,7 @@ export async function loadReturn(
     scoped(db, 'return_extractions', orgId)
       .where({ return_id: id })
       .select('field', 'value', 'source_text', 'confidence'),
+    loadApproval(db, row, viewer),
   ]);
 
   const extraction: Partial<Record<ExtractionField, FieldExtraction>> = {};
@@ -115,7 +226,7 @@ export async function loadReturn(
   }
 
   return {
-    ...toSummary(row),
+    ...toSummary(row, now),
     version: row.version,
     deliveryDate: row.delivery_date,
     reasonRaw: row.reason_raw,
@@ -125,6 +236,22 @@ export async function loadReturn(
     extractedAt: iso(row.extracted_at),
     createdBy: { id: Number(row.created_by_user_id), name: row.created_by_name },
     updatedAt: isoRequired(row.updated_at),
+    submittedAt: iso(row.submitted_at),
+    submittedBy: row.submitted_by_user_id
+      ? { id: Number(row.submitted_by_user_id), name: row.submitted_by_name ?? '' }
+      : null,
+    approvedAt: iso(row.approved_at),
+    rejectionReason: row.rejection_reason,
+    holdComment: row.hold_comment,
+    receivedAt: iso(row.received_at),
+    inspectedAt: iso(row.inspected_at),
+    refundedAt: iso(row.refunded_at),
+    refundReference: row.refund_reference,
+    approval,
+    returnWindow:
+      row.delivery_date && row.customer_timezone
+        ? returnWindow(row.delivery_date, row.customer_timezone, row.org_return_window_days, now)
+        : null,
     items: items.map((i) => ({
       id: Number(i.id),
       position: i.position,
@@ -138,6 +265,7 @@ export async function loadReturn(
       extracted: (typeof i.extracted === 'string'
         ? JSON.parse(i.extracted)
         : i.extracted) as ItemExtraction | null,
+      resellableQuantity: i.resellable_quantity,
     })),
     documents: documents.map((d) => ({
       id: Number(d.id),

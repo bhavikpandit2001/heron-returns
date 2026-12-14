@@ -97,3 +97,17 @@ export const STATE_COLORS = {
   inspected: 'indigo',
   refunded: 'green',
 } as const;
+
+export const PRIORITY_LABELS = {
+  low: 'Low',
+  normal: 'Normal',
+  high: 'High',
+  urgent: 'Urgent',
+} as const;
+
+export const PRIORITY_COLORS = {
+  low: 'gray',
+  normal: 'blue',
+  high: 'orange',
+  urgent: 'red',
+} as const;

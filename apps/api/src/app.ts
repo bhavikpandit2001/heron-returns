@@ -17,6 +17,8 @@ import type { ExtractionQueue } from './modules/returns/extractionQueue.js';
 import { returnsRouter } from './modules/returns/returns.routes.js';
 import type { DocumentStorage } from './modules/returns/storage.js';
 import { usersRouter } from './modules/users/users.routes.js';
+import { rulesRouter } from './modules/workflow/rules.routes.js';
+import { workflowRouter } from './modules/workflow/workflow.routes.js';
 
 export interface AppOptions {
   db: Knex;
@@ -32,6 +34,8 @@ export interface AppOptions {
   readinessTimeoutMs?: number;
   trustProxy?: number;
   isShuttingDown?: () => boolean;
+  /** The clock for return-window and refund-deadline maths; tests move it. */
+  now?: () => Date;
 }
 
 export function createApp(opts: AppOptions): Express {
@@ -105,8 +109,15 @@ export function createApp(opts: AppOptions): Express {
   signedIn.use('/products', productsRouter({ db: opts.db }));
   signedIn.use(
     '/returns',
-    returnsRouter({ db: opts.db, storage: opts.storage, queue: opts.extractionQueue }),
+    returnsRouter({
+      db: opts.db,
+      storage: opts.storage,
+      queue: opts.extractionQueue,
+      now: opts.now,
+    }),
   );
+  signedIn.use('/returns', workflowRouter({ db: opts.db, now: opts.now }));
+  signedIn.use('/rules', rulesRouter({ db: opts.db }));
   api.use(signedIn);
 
   app.use('/api', api);

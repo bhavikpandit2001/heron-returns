@@ -8,6 +8,7 @@ re-run the earlier sections before marking a phase ✅ (quick regression).
 | 0 Foundations | 11 |
 | 1 Core domain | 1–5, 10 |
 | 2 Returns & extraction | 6–9, 10 |
+| 3 Workflow & rules | 12, 13 |
 
 ## Before you start
 
@@ -38,7 +39,7 @@ re-run the earlier sections before marking a phase ✅ (quick regression).
 
 | # | Account | Expected |
 |---|---|---|
-| 2.1 | `admin@northwind.test` | Users appears in the menu; can add products and view addresses |
+| 2.1 | `admin@northwind.test` | Approval rules and Users appear in the menu; can add products and view addresses |
 | 2.2 | `warehouse@northwind.test` | Only Returns and Products & stock; no upload box; can adjust stock |
 | 2.3 | Agent types <http://localhost:5173/users> in the address bar | "You don't have access to this page" |
 | 2.4 | Warehouse opens <http://localhost:5173/customers> | "You don't have access to this page" |
@@ -48,7 +49,7 @@ re-run the earlier sections before marking a phase ✅ (quick regression).
 | # | Steps | Expected |
 |---|---|---|
 | 3.1 | Sign in as `admin@bluepeak.test` | Header says "Bluepeak Outdoor"; Bluepeak's own customers and products |
-| 3.2 | As Northwind, upload a return and note its number (e.g. #1). Sign in as Bluepeak, open `/returns/1` | "Return not found" |
+| 3.2 | As Northwind, open any return and copy its address (e.g. `/returns/8`). Sign in as Bluepeak and open it | "Return not found" |
 | 3.3 | As Bluepeak, open a Northwind product's URL (e.g. `/products/11`) | "Product not found" |
 
 ## 4. Customers and the hidden address
@@ -125,7 +126,7 @@ re-run the earlier sections before marking a phase ✅ (quick regression).
 
 ## 10. Things that should be stopped
 
-- Warehouse: no upload box; agents' returns don't appear until approved (Phase 3).
+- Warehouse: no upload box; returns appear only once approved (see 12.10).
 - Agent on Products: no "Add product" button, no "Adjust stock" form.
 - Admin on Users: can't change their own role or deactivate themselves (greyed out).
 
@@ -136,11 +137,53 @@ re-run the earlier sections before marking a phase ✅ (quick regression).
   ```powershell
   & 'C:\Program Files\MySQL\MySQL Server 8.4\bin\mysql.exe' -h127.0.0.1 -P3307 -uheron -pheron heron -e "SELECT entity_type, entity_id, action, created_at FROM audit_log ORDER BY id DESC LIMIT 15"
   ```
-- Start over: delete the returns you created (items, documents and extraction rows go with
-  them), then re-run the seed from `apps/api`:
+- Start over with fresh demo data (development only: drops and rebuilds every table, then
+  seeds):
   ```powershell
-  & 'C:\Program Files\MySQL\MySQL Server 8.4\bin\mysql.exe' -h127.0.0.1 -P3307 -uheron -pheron heron -e "DELETE FROM returns"
+  npm run db:reset -w @heron/api
   ```
-  ```powershell
-  npx tsx --env-file=dev.env src/db/seed.ts
-  ```
+  Sign in again afterwards.
+
+## 12. Workflow (seeded Northwind returns; find them by order number)
+
+Start from fresh data (`npm run db:reset -w @heron/api`). The rules are: 1 High-value
+electronics (over £150 and Electronics → 2 Admin approvals, High), 2 Late change of mind
+(rejects after 14 days), 3 Damaged or wrong item (1 Agent approval), 4 Very high value (off).
+
+| # | Who / steps | Expected |
+|---|---|---|
+| 12.1 | `agent@` → Returns → **Waiting for my approval** | NW-600095 (submitted by Sam Patel) |
+| 12.2 | `agent@` opens NW-600095 → **Approve** | Approved; green "The customer can now send the parcel"; history shows "Approved (1 of 1) · fully approved" |
+| 12.3 | `agent2@` opens NW-600087 | Approval card: rule "High-value electronics", High priority, 1 of 2, Priya approved with a comment; no Approve button (Admins only) |
+| 12.4 | `admin2@` (Jordan Reyes) opens NW-600087 → **Approve** | 2 of 2 → Approved |
+| 12.5 | `agent@` opens NW-600112 → **Submit for approval** | Pending approval, rule "Damaged or wrong item", approver Sam Patel only; "You submitted this return, so someone else has to approve it" |
+| 12.6 | `agent2@` opens NW-600112 → **Put on hold** with an empty comment, then with "Need a photo" | Empty: "Required". Then On hold, with the comment shown |
+| 12.7 | `agent@` opens NW-600112, changes the notes, **Save details** → **Submit again** | Pending approval again, "Submission 2"; Sam can decide again |
+| 12.8 | `admin@` opens NW-600118, sets Delivered on to 40 days ago, **Save details** → **Submit for approval** | Red line "The return window closed on …"; submitting refuses: "The return window has closed. The order was delivered on …, and returns were accepted until … (30 days, in the customer's timezone)." |
+| 12.9 | Same return: set Delivered on to 3 days ago and Total value to 200.00, save, submit | Rule "High-value electronics"; only Jordan Reyes as approver (Priya submitted it) and the orange "Not enough approvers… an Admin needs to reassign it" |
+| 12.10 | `admin@` → **Approve** on it | Not offered. (Through the API: 403 "You submitted this return…") |
+| 12.11 | `admin@` → **Reassign approvers** → only Sam Patel | "needs 2 more approvals… Choose at least 2" |
+| 12.12 | Reassign to Sam Patel and Jordan Reyes; both approve | Approved after the second |
+| 12.13 | NW-600052 | Rejected automatically: "Change-of-mind returns are accepted for 14 days after delivery." No actions |
+| 12.14 | `warehouse@` → Returns | Only Approved, Received, Inspected and Refunded returns; no Requested, Pending, On hold or Rejected |
+| 12.15 | `warehouse@` opens NW-600071 → **Mark parcel received** | Received; "refund is due by" today + 14 days |
+| 12.16 | → **Record inspection**: Glass side plates, 5 of 6 resellable | Inspected; Products → HM-3312 stock +5 with a Restock row "Return #… inspected" |
+| 12.17 | Try 7 of 6 in the dialog | The box won't go above 6 (the API also refuses: "only 6 units were returned") |
+| 12.18 | Returns list | NW-600011 shows **Overdue**; its page says "Refund overdue … was due by …" |
+| 12.19 | `agent@` opens NW-600025 (Inspected) | No **Record refund** button (Admins only) |
+| 12.20 | `admin@` opens NW-600025 → **Record refund** with an empty reference, then `RF-1` | Empty: "Required". Then Refunded, reference shown; no more actions |
+| 12.21 | Open the same pending return in two tabs as different approvers; approve in tab 1, then act in tab 2 | Tab 2: "Someone else changed this return. Reload to see their changes." |
+
+## 13. Approval rules (`admin@northwind.test` → Approval rules)
+
+| # | Steps | Expected |
+|---|---|---|
+| 13.1 | `agent@` types <http://localhost:5173/rules> | No access; the menu doesn't show Approval rules |
+| 13.2 | The list | 4 rules in order, each as a sentence ("If total value is greater than £150.00 and …" → "2 approvals from all Admins · High priority"); rule 4 greyed with "Off" |
+| 13.3 | **Add rule** "Beauty check": Product category equals Beauty → 1 approval from all Admins, Low | Appears last, as rule 5 |
+| 13.4 | Move it to the top with ▲, reload | Still first |
+| 13.5 | Edit it: Total value is greater than `abc` | "Condition …: enter an amount like 150.00" |
+| 13.6 | Edit it: From named people, 2 approvals, choose one person | "Choose at least 2 people…" |
+| 13.7 | Switch it off | Greyed with "Off"; submissions skip it |
+| 13.8 | Delete it → confirm | Gone. Returns it decided still name it on their approval card |
+| 13.9 | `admin@bluepeak.test` → Approval rules | Only Bluepeak's 2 rules (Apparel over $150, Damaged items) |

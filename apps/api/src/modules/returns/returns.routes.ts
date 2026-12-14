@@ -58,8 +58,10 @@ export function returnsRouter(deps: {
   db: Knex;
   storage: DocumentStorage;
   queue: ExtractionQueue;
+  now?: () => Date;
 }) {
   const { db, storage, queue } = deps;
+  const now = deps.now ?? (() => new Date());
   const router = Router();
 
   async function assertEditable(
@@ -89,6 +91,26 @@ export function returnsRouter(deps: {
       .orderBy('returns.created_at', 'desc')
       .orderBy('returns.id', 'desc');
     if (q.state) query.where('returns.state', q.state);
+    if (q.priority) query.where('returns.priority', q.priority);
+    if (q.awaitingMe) {
+      // Pending, the viewer is an approver, didn't submit it and hasn't decided this round.
+      query
+        .where('returns.state', 'pending_approval')
+        .whereNot('returns.submitted_by_user_id', auth.userId)
+        .whereExists((e) =>
+          e
+            .from('return_approvers')
+            .whereRaw('return_approvers.return_id = returns.id')
+            .where('return_approvers.user_id', auth.userId),
+        )
+        .whereNotExists((e) =>
+          e
+            .from('return_approvals')
+            .whereRaw('return_approvals.return_id = returns.id')
+            .whereRaw('return_approvals.round = returns.submission_round')
+            .where('return_approvals.user_id', auth.userId),
+        );
+    }
     if (q.search) {
       const term = likeContains(q.search);
       query.where((w) =>
@@ -98,8 +120,12 @@ export function returnsRouter(deps: {
           .orWhereILike('customers.name', term),
       );
     }
+    const at = now();
     res.json(
-      await paginate<ReturnRow, ReturnType<typeof toSummary>>(query, { ...q, map: toSummary }),
+      await paginate<ReturnRow, ReturnType<typeof toSummary>>(query, {
+        ...q,
+        map: (r) => toSummary(r, at),
+      }),
     );
   });
 
@@ -159,14 +185,14 @@ export function returnsRouter(deps: {
           processing_error: "Couldn't start reading the form. Try again.",
         });
       }
-      res.status(201).json(await loadReturn(db, auth.orgId, returnId, auth.role));
+      res.status(201).json(await loadReturn(db, auth.orgId, returnId, auth, now()));
     },
   );
 
   router.get('/:id', async (req, res) => {
     const auth = authOf(req);
     const { id } = parse(idParamSchema, req.params);
-    const dto = await loadReturn(db, auth.orgId, id, auth.role);
+    const dto = await loadReturn(db, auth.orgId, id, auth, now());
     if (!dto) throw notFound('Return not found');
     res.json(dto);
   });
@@ -217,7 +243,7 @@ export function returnsRouter(deps: {
         changes,
       });
     });
-    res.json(await loadReturn(db, auth.orgId, id, auth.role));
+    res.json(await loadReturn(db, auth.orgId, id, auth, now()));
   });
 
   /** Replaces the item list: rows not sent are removed, rows without an id are added. */
@@ -304,7 +330,7 @@ export function returnsRouter(deps: {
         },
       });
     });
-    res.json(await loadReturn(db, auth.orgId, id, auth.role));
+    res.json(await loadReturn(db, auth.orgId, id, auth, now()));
   });
 
   /**
@@ -350,7 +376,7 @@ export function returnsRouter(deps: {
       throw conflict('NOT_FAILED', 'Only a failed reading can be retried.');
     }
     await queue.enqueue({ orgId: auth.orgId, returnId: id });
-    res.status(202).json(await loadReturn(db, auth.orgId, id, auth.role));
+    res.status(202).json(await loadReturn(db, auth.orgId, id, auth, now()));
   });
 
   return router;

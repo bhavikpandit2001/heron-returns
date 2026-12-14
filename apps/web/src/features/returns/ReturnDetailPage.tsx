@@ -36,7 +36,9 @@ import {
 import { useCurrentUser, usePermission } from '../../lib/usePermission';
 import { useListCustomersQuery } from '../customers/customersApi';
 import { ConfidenceBadge, ProcessingBadge, StateBadge } from './badges';
+import { HistoryPanel } from './HistoryPanel';
 import { ItemsEditor } from './ItemsEditor';
+import { WorkflowPanel } from './WorkflowPanel';
 import {
   returnsApi,
   useGetReturnQuery,
@@ -294,6 +296,7 @@ function ReturnView({ ret }: { ret: ReturnDto }) {
       <Grid gap="lg">
         <Grid.Col span={{ base: 12, lg: 7 }}>
           <Stack>
+            <WorkflowPanel ret={ret} />
             <Paper withBorder p="lg" radius="md">
               <Group justify="space-between" mb="md">
                 <Text fw={600}>Return details</Text>
@@ -421,31 +424,34 @@ function ReturnView({ ret }: { ret: ReturnDto }) {
           </Stack>
         </Grid.Col>
         <Grid.Col span={{ base: 12, lg: 5 }}>
-          <Paper withBorder radius="md" style={{ position: 'sticky', top: 72 }}>
-            <Group justify="space-between" p="sm">
-              <Text fw={600} size="sm">
-                {ret.documents[0]?.originalFilename ?? 'Return form'}
-              </Text>
-              <Anchor
-                href={`/api/returns/${ret.id}/document`}
-                target="_blank"
-                rel="noopener"
-                size="sm"
-              >
-                Open
-              </Anchor>
-            </Group>
-            <iframe
-              title="Return form"
-              src={`/api/returns/${ret.id}/document`}
-              style={{
-                width: '100%',
-                height: '75vh',
-                border: 0,
-                borderTop: '1px solid var(--mantine-color-gray-3)',
-              }}
-            />
-          </Paper>
+          <Stack>
+            <Paper withBorder radius="md">
+              <Group justify="space-between" p="sm">
+                <Text fw={600} size="sm">
+                  {ret.documents[0]?.originalFilename ?? 'Return form'}
+                </Text>
+                <Anchor
+                  href={`/api/returns/${ret.id}/document`}
+                  target="_blank"
+                  rel="noopener"
+                  size="sm"
+                >
+                  Open
+                </Anchor>
+              </Group>
+              <iframe
+                title="Return form"
+                src={`/api/returns/${ret.id}/document`}
+                style={{
+                  width: '100%',
+                  height: '70vh',
+                  border: 0,
+                  borderTop: '1px solid var(--mantine-color-gray-3)',
+                }}
+              />
+            </Paper>
+            <HistoryPanel returnId={ret.id} />
+          </Stack>
         </Grid.Col>
       </Grid>
     </Stack>

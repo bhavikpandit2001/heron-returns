@@ -1,4 +1,5 @@
 import type {
+  HistoryEntryDto,
   Paginated,
   ReturnDto,
   ReturnItemsInput,
@@ -8,9 +9,17 @@ import type {
 } from '@heron/shared';
 import { baseApi } from '../../api/baseApi';
 
+/** Query-string form of the list filters. */
+export type ReturnListParams = Partial<Omit<ReturnListQuery, 'awaitingMe'>> & {
+  awaitingMe?: 'true';
+};
+
+export type WorkflowAction =
+  'submit' | 'approve' | 'hold' | 'reject' | 'reassign' | 'receive' | 'inspect' | 'refund';
+
 export const returnsApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
-    listReturns: build.query<Paginated<ReturnSummaryDto>, Partial<ReturnListQuery>>({
+    listReturns: build.query<Paginated<ReturnSummaryDto>, ReturnListParams>({
       query: (params) => ({ url: 'api/returns', params }),
       providesTags: ['Returns'],
     }),
@@ -32,7 +41,7 @@ export const returnsApi = baseApi.injectEndpoints({
         const { data } = await queryFulfilled.catch(() => ({ data: null }));
         if (data) dispatch(returnsApi.util.upsertQueryData('getReturn', id, data));
       },
-      invalidatesTags: ['Returns'],
+      invalidatesTags: (_r, _e, { id }) => ['Returns', { type: 'ReturnHistory', id }],
     }),
     updateReturnItems: build.mutation<ReturnDto, { id: number } & ReturnItemsInput>({
       query: ({ id, ...body }) => ({ url: `api/returns/${id}/items`, method: 'PUT', body }),
@@ -40,6 +49,31 @@ export const returnsApi = baseApi.injectEndpoints({
         const { data } = await queryFulfilled.catch(() => ({ data: null }));
         if (data) dispatch(returnsApi.util.upsertQueryData('getReturn', id, data));
       },
+      invalidatesTags: (_r, _e, { id }) => [{ type: 'ReturnHistory', id }],
+    }),
+    getReturnHistory: build.query<{ items: HistoryEntryDto[] }, number>({
+      query: (id) => `api/returns/${id}/history`,
+      providesTags: (_r, _e, id) => [{ type: 'ReturnHistory', id }],
+    }),
+    /** Every workflow step: submit, approve, hold, reject, reassign, receive, inspect, refund. */
+    returnAction: build.mutation<ReturnDto, { id: number; action: WorkflowAction; body?: object }>({
+      query: ({ id, action, body }) => ({
+        url: `api/returns/${id}/${action}`,
+        method: 'POST',
+        body: body ?? {},
+      }),
+      async onQueryStarted({ id }, { dispatch, queryFulfilled }) {
+        const { data } = await queryFulfilled.catch(() => ({ data: null }));
+        if (data) dispatch(returnsApi.util.upsertQueryData('getReturn', id, data));
+      },
+      // The list and the history change too; a failed action may mean the return moved on.
+      invalidatesTags: (_r, error, { id, action }) => [
+        'Returns',
+        { type: 'ReturnHistory', id },
+        // Inspection puts units back into stock.
+        ...(action === 'inspect' ? (['Products', 'Movements'] as const) : []),
+        ...(error ? [{ type: 'Returns' as const, id }] : []),
+      ],
     }),
     retryExtraction: build.mutation<ReturnDto, number>({
       query: (id) => ({ url: `api/returns/${id}/extraction/retry`, method: 'POST' }),
@@ -55,4 +89,6 @@ export const {
   useUpdateReturnMutation,
   useUpdateReturnItemsMutation,
   useRetryExtractionMutation,
+  useGetReturnHistoryQuery,
+  useReturnActionMutation,
 } = returnsApi;

@@ -29,7 +29,10 @@ const WORK: NavItem[] = [
   { to: '/products', label: 'Products & stock', icon: '🏷️' },
 ];
 
-const ADMIN: NavItem[] = [{ to: '/users', label: 'Users', icon: '🧑‍💼', permission: 'users:manage' }];
+const ADMIN: NavItem[] = [
+  { to: '/rules', label: 'Approval rules', icon: '⚖️', permission: 'rules:manage' },
+  { to: '/users', label: 'Users', icon: '🧑‍💼', permission: 'users:manage' },
+];
 
 function initials(name: string) {
   return name

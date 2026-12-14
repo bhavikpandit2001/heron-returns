@@ -16,6 +16,8 @@ interface SeedUser {
 
 const USERS: SeedUser[] = [
   { name: 'Priya Shah', local: 'admin', role: 'admin', timezone: 'Europe/London' },
+  // A second admin, so rules needing two admin approvals can be completed.
+  { name: 'Jordan Reyes', local: 'admin2', role: 'admin', timezone: 'America/New_York' },
   { name: 'Alex Lee', local: 'agent', role: 'agent', timezone: 'Europe/London' },
   { name: 'Sam Patel', local: 'agent2', role: 'agent', timezone: 'Europe/Berlin' },
   { name: 'Kim Walsh', local: 'warehouse', role: 'warehouse', timezone: 'Europe/London' },

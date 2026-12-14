@@ -36,14 +36,16 @@ docker compose run --rm setup node dist/db/seed.js
 ```
 
 Safe to run more than once. It creates two organisations, each with its own users, customers
-(in several timezones) and products with opening stock. Rules and returns arrive with later phases.
+(in several timezones), products with stock, approval rules and returns in every state (one
+of them overdue for refund). Each seeded return has a generated PDF that the real form reader
+processed, and went through the real workflow as the demo users.
 
 Demo sign-ins at <http://localhost:8080>, password `heron-demo-2026` for all of them:
 
 | Organisation | Admin | Agents | Warehouse |
 |---|---|---|---|
-| Northwind Retail (London, GBP) | `admin@northwind.test` | `agent@northwind.test`, `agent2@northwind.test` | `warehouse@northwind.test` |
-| Bluepeak Outdoor (New York, USD) | `admin@bluepeak.test` | `agent@bluepeak.test`, `agent2@bluepeak.test` | `warehouse@bluepeak.test` |
+| Northwind Retail (London, GBP) | `admin@northwind.test`, `admin2@northwind.test` | `agent@northwind.test`, `agent2@northwind.test` | `warehouse@northwind.test` |
+| Bluepeak Outdoor (New York, USD) | `admin@bluepeak.test`, `admin2@bluepeak.test` | `agent@bluepeak.test`, `agent2@bluepeak.test` | `warehouse@bluepeak.test` |
 
 Each user sees only their own organisation's data.
 
@@ -144,6 +146,7 @@ npx tsx --env-file=dev.env src/db/seed.ts
 Day to day, start MySQL and SeaweedFS with the two scripts, then `npm run dev -w @heron/api`,
 `npm run dev:worker -w @heron/api` (reads uploaded forms) and `npm run dev -w @heron/web`.
 Integration tests run with the `dev.env` settings plus `NODE_ENV=test DB_NAME=heron_test`.
+`npm run db:reset -w @heron/api` rebuilds the database with fresh demo data.
 `npm run fixtures -w @heron/api` writes the 15 test return forms to `apps/api/test/fixtures/pdfs/`
 for uploading by hand.
 
@@ -162,3 +165,11 @@ return-form reader copes with.
   [docs/phases/phase-2-returns-extraction.md](docs/phases/phase-2-returns-extraction.md).
 - **PDF preview:** streamed through the API rather than a presigned S3 link, so the browser
   never needs to reach the storage service and the same access checks apply.
+- **Approval rules:** conditions are stored with their rule and validated by one shared
+  schema; the rule that decided is kept on the return as a snapshot, so later edits don't
+  rewrite history. Approvers are fixed when the return is submitted (the rule's group minus
+  the submitter); an Admin can reassign them. Details:
+  [docs/phases/phase-3-workflow-rules.md](docs/phases/phase-3-workflow-rules.md).
+- **Dates:** the return window uses the date in the customer's timezone and the refund
+  deadline the date in the organisation's timezone; all day counting is on calendar dates, so
+  clock changes can't move a deadline.

@@ -20,15 +20,15 @@
 - Web: submit button + window error, rules list (drag reorder, enable toggle) + rule builder form, approvals queue ("My approvals"), approve / hold / reject dialogs, reassign dialog, warehouse receive/inspect screens, refund dialog, history timeline
 
 ## Tasks
-- [ ] State machine + tests for every allowed / forbidden transition
-- [ ] Timezone util (`daysSinceDelivery(deliveryDate, customerTz, now)`, `refundDueDate(receivedAt, orgTz, K)`) + edge-case tests (DST, date line, last allowed day)
-- [ ] Rules CRUD + reorder + audit
-- [ ] Evaluator + tests (AND/OR, each operator, disabled rules, ordering, no match)
-- [ ] Approvals service + tests (self-approval, duplicates, N distinct, named users)
-- [ ] Reassign endpoint
-- [ ] Receive / inspect / restock / refund
-- [ ] Seed: rules + returns in every state
-- [ ] UI for all of the above
+- [x] State machine + tests for every allowed / forbidden transition
+- [x] Timezone util (`daysSinceDelivery(deliveryDate, customerTz, now)`, `refundDueDate(receivedAt, orgTz, K)`) + edge-case tests (DST, date line, last allowed day)
+- [x] Rules CRUD + reorder + audit
+- [x] Evaluator + tests (AND/OR, each operator, disabled rules, ordering, no match)
+- [x] Approvals service + tests (self-approval, duplicates, N distinct, named users)
+- [x] Reassign endpoint
+- [x] Receive / inspect / restock / refund
+- [x] Seed: rules + returns in every state
+- [x] UI for all of the above
 
 ## Acceptance / tests
 - Return submitted on day N (customer tz) accepted; day N+1 refused
@@ -40,3 +40,27 @@
 
 ## Deliverables
 Complete lifecycle, rules engine, warehouse flow.
+
+## Status (2026-12-14) — ✅ Done
+- Tests against native MySQL 8.4 + Memurai + SeaweedFS: **API 211 passed, 0 failed** (35 date and rule unit tests, 21 Phase 3 integration tests, 1 seed-PDF test, all earlier phases); web 9 passed. Lint, typecheck, Prettier and builds clean. The new migration rolls back and reapplies cleanly.
+- Checked in the browser: rules page (list, sentence descriptions, editor); return #10 approved by the second admin (2 of 2) → received by Warehouse (refund due date shown) → inspected 1 of 2 resellable (stock 12 → 13) → refunded by an admin, with every step in the history; an Agent's submit picked the "Damaged or wrong item" rule and left only the other Agent as approver.
+
+## How it works
+- **State changes** live in `modules/workflow/workflow.service.ts`. Each one runs in a transaction that locks the return row (`SELECT … FOR UPDATE`), checks the version the client saw (409 `VERSION_CONFLICT`) and the current state (409 `INVALID_STATE`), then writes the change and an audit entry. Two people acting at once on two API containers are handled one after the other.
+- **Submit** requires a linked customer, delivery date, reason, category, total and at least one item, each linked to a product with a quantity. Then the return window: the delivery date is day 0 and the last allowed day is delivery + N, judged by today's date in the **customer's** timezone; a delivery date in the future is refused too. Then the rules.
+- **Rules** (`rulesEngine.ts`, pure): enabled rules in the admin's order, first match wins, AND/OR over conditions; a rule with no conditions matches everything. Conditions on a value the return doesn't have never match. Money conditions compare minor units in the return's currency.
+- **Approvers** are fixed at submission: the rule's group (all Agents, all Admins, or named Agents/Admins) minus the submitter. Each person decides once per submission; N different approvals approve it, one hold or reject decides it. If too few people are left to reach N, the return shows "an Admin needs to reassign it". Reassigning replaces the remaining approvers; approvals already given still count.
+- **Receive** sets the refund due date: the date of receipt in the **organisation's** timezone + K. **Overdue** = received or inspected, not refunded, and the organisation's date is after the due date (computed when read, so it needs no job).
+- **Inspect** takes the resellable units of every item (0 to the returned quantity) and puts them back into stock as `restock` movements in the same transaction.
+- **History**: the return's audit entries, shown to anyone who can see the return.
+
+## Decisions / deviations
+- Conditions are stored as JSON on the rule row instead of a separate conditions table: a rule is always read and written whole, and the shared Zod schema validates every condition (operators allowed per field, value types, 1–3 approvals, at least N named approvers).
+- No separate `return_events` table: the audit log already records every change with its actor, so the return's history reads from it.
+- The rule that decided is stored on the return as a snapshot (name, conditions, outcome). Editing or deleting the rule later doesn't change what the return shows; a deleted rule's link becomes null.
+- Rules are reordered with up/down buttons rather than drag and drop: same result, works with a keyboard.
+- Approvers are a snapshot at submission (not "whoever is an Agent now"), so the list and "Waiting for my approval" stay stable and reassignment is a simple replace. A person added later can be added by reassigning.
+- Refunds are recorded for Inspected returns only, as the brief's API section describes.
+- The seed drives each demo return through the real workflow service as the demo users (and the real extractor on a generated PDF), then moves the timestamps back. A second admin was added to each organisation so two-admin rules can complete.
+- `npm run db:reset -w @heron/api` (development only) rebuilds and re-seeds the database.
+- Emails and webhooks for these events come in Phase 5; the service has a marked place for them.

@@ -1,13 +1,16 @@
 import { z } from 'zod';
 import {
+  PRIORITIES,
   PRODUCT_CATEGORIES,
   RETURN_REASONS,
   RETURN_STATES,
+  type Priority,
   type ProductCategory,
   type ReturnReason,
   type ReturnState,
 } from '../domain.js';
 import { skuSchema } from './products.js';
+import type { ApprovalDto } from './workflow.js';
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
@@ -54,6 +57,8 @@ export interface ReturnItemDto {
   product: { id: number; sku: string; name: string } | null;
   /** Confidence per field when the row came from the form; null when added by hand. */
   extracted: ItemExtraction | null;
+  /** Set at inspection. */
+  resellableQuantity: number | null;
 }
 
 export interface ReturnDocumentDto {
@@ -74,6 +79,11 @@ export interface ReturnSummaryDto {
   currency: string | null;
   reason: ReturnReason | null;
   category: ProductCategory | null;
+  priority: Priority | null;
+  /** Calendar date in the organisation's timezone, set when the parcel is received. */
+  refundDueDate: string | null;
+  /** Received or inspected, not refunded, and the organisation's date is past the due date. */
+  overdue: boolean;
   createdAt: string;
 }
 
@@ -87,6 +97,26 @@ export interface ReturnDto extends ReturnSummaryDto {
   extractedAt: string | null;
   createdBy: { id: number; name: string };
   updatedAt: string;
+  submittedAt: string | null;
+  submittedBy: { id: number; name: string } | null;
+  approvedAt: string | null;
+  rejectionReason: string | null;
+  holdComment: string | null;
+  receivedAt: string | null;
+  inspectedAt: string | null;
+  refundedAt: string | null;
+  refundReference: string | null;
+  /** Null until the return is first submitted. */
+  approval: ApprovalDto | null;
+  /** Null without a delivery date and a linked customer (whose timezone counts). */
+  returnWindow: {
+    days: number;
+    /** Delivery date + N: the last day a return may be submitted. */
+    lastDay: string;
+    /** Today in the customer's timezone minus the delivery date. */
+    daysSinceDelivery: number;
+    open: boolean;
+  } | null;
   items: ReturnItemDto[];
   documents: ReturnDocumentDto[];
   /** Missing when extraction hasn't finished. */
@@ -141,5 +171,11 @@ export const returnListQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
   search: z.string().trim().max(100).optional(),
   state: z.enum(RETURN_STATES).optional(),
+  /** Only returns waiting for the signed-in user's approval. */
+  awaitingMe: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
+  priority: z.enum(PRIORITIES).optional(),
 });
 export type ReturnListQuery = z.infer<typeof returnListQuerySchema>;

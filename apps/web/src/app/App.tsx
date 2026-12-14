@@ -10,6 +10,7 @@ import { ProductDetailPage } from '../features/products/ProductDetailPage';
 import { ProductsPage } from '../features/products/ProductsPage';
 import { ReturnDetailPage } from '../features/returns/ReturnDetailPage';
 import { ReturnsPage } from '../features/returns/ReturnsPage';
+import { RulesPage } from '../features/rules/RulesPage';
 import { StatusPage } from '../features/status/StatusPage';
 import { UsersPage } from '../features/users/UsersPage';
 import { theme } from './theme';
@@ -42,6 +43,14 @@ export function App() {
                 element={
                   <RequirePermission permission="users:manage">
                     <UsersPage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="/rules"
+                element={
+                  <RequirePermission permission="rules:manage">
+                    <RulesPage />
                   </RequirePermission>
                 }
               />
