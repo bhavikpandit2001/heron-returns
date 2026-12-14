@@ -14,7 +14,8 @@ Monorepo (npm workspaces) · Express + TypeScript · MySQL 8 with **Knex + Knex 
 2. Tick tasks `- [x]` in the phase file as they are completed.
 3. A phase is ✅ Done **only** when its acceptance tests pass against real services. Until the final phase that means the native Windows setup (MySQL 8.4 on :3307, Memurai on :6379, SeaweedFS on :8333; see README "Without Docker on Windows"). Docker is deferred: `docker compose run --rm test` and a clean `docker compose up` are checked for every phase in Phase 7.
 4. On completion update `docs/PHASE_STATUS.md`: status, completed date, test summary (passed/failed counts), notes, overall progress count, and add a Change log entry (newest first).
-5. Record deviations from scope and anything left out in the phase's notes — they feed the README **Notes** section.
+5. Add the phase's manual checks to `docs/testing/manual-test-plan.md` (new section + the phase table at the top).
+6. Record deviations from scope and anything left out in the phase's notes — they feed the README **Notes** section.
 
 ## Non-negotiables
 - Every tenant query is scoped by `req.user.orgId` / API key org (never from request input); cross-org → 404.
