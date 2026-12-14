@@ -12,7 +12,7 @@ export const unauthorized = () => new HttpError(401, 'UNAUTHENTICATED', 'Please 
  * else: never from the URL, body or query.
  */
 export function requireAuth(db: Knex): RequestHandler {
-  return async (req, _res, next) => {
+  return async (req, res, next) => {
     const userId = req.session?.userId;
     if (!userId) throw unauthorized();
     const user = await db('users')
@@ -30,6 +30,9 @@ export function requireAuth(db: Knex): RequestHandler {
       email: user.email,
       timezone: user.timezone,
     };
+    // Which account answered: lets a browser tab notice that another tab signed in as
+    // someone else (the session cookie is shared by all tabs).
+    res.setHeader('X-Heron-User', String(user.id));
     next();
   };
 }

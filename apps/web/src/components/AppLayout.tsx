@@ -10,8 +10,11 @@ import {
   UnstyledButton,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
+import { notifications } from '@mantine/notifications';
+import { useEffect } from 'react';
 import { NavLink as RouterNavLink, Outlet, useLocation } from 'react-router-dom';
 import { useLogoutMutation } from '../features/auth/authApi';
+import { takeAccountChangedNotice } from '../lib/authSync';
 import { initials, ROLE_LABELS } from '../lib/format';
 import { useLiveUpdates } from '../lib/liveUpdates';
 import { useCurrentUser } from '../lib/usePermission';
@@ -43,6 +46,15 @@ export function AppLayout() {
   const [logout, { isLoading: signingOut }] = useLogoutMutation();
   const location = useLocation();
   useLiveUpdates();
+  useEffect(() => {
+    if (takeAccountChangedNotice()) {
+      notifications.show({
+        color: 'blue',
+        title: 'Account changed in another tab',
+        message: `You're now signed in as ${user.name} (${ROLE_LABELS[user.role]}) in every tab.`,
+      });
+    }
+  }, [user.name, user.role]);
 
   const visible = (items: NavItem[]) =>
     items.filter((i) => !i.permission || can(user.role, i.permission));

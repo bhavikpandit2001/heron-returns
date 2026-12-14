@@ -37,6 +37,7 @@ re-run the earlier sections before marking a phase ✅ (quick regression).
 | 1.4 | Enter a wrong password 11 times in a row for one email | "Too many sign-in attempts. Try again later." (10 attempts per 15 minutes) |
 | 1.5 | Sign out, then open <http://localhost:5173/customers> | Sent to sign-in; after signing in, you land back on Customers |
 | 1.6 | As the admin, deactivate `agent2@northwind.test` while they're signed in in another browser | Their next click sends them to the sign-in page |
+| 1.7 | Signed in as the admin, open a return in tab A. In tab B (same browser) sign out, then sign in as `agent@` | Tab A goes to sign-in, then back to the return as Alex (Agent menu, no Reassign) with "Account changed in another tab"; it never acts as the admin with Alex's session |
 
 ## 2. What each role can do
 

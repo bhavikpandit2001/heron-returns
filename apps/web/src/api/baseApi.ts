@@ -6,6 +6,7 @@ import {
   type FetchBaseQueryError,
 } from '@reduxjs/toolkit/query/react';
 import { sessionExpired } from '../features/auth/authSlice';
+import { reloadForAccountChange } from '../lib/authSync';
 
 const rawBaseQuery = fetchBaseQuery({
   // Same origin as the page (nginx serves web and API together). Absolute, because
@@ -20,7 +21,11 @@ const rawBaseQuery = fetchBaseQuery({
   },
 });
 
-/** A 401 anywhere means the session ended: drop the user so the app shows sign-in. */
+/**
+ * A 401 anywhere means the session ended: drop the user so the app shows sign-in. An answer
+ * for a different user than this tab shows means someone signed in as another account in
+ * another tab: reload as that account rather than act as the wrong person.
+ */
 const baseQuery: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> = async (
   args,
   api,
@@ -30,6 +35,11 @@ const baseQuery: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> =
   const url = typeof args === 'string' ? args : args.url;
   if (result.error?.status === 401 && !url.endsWith('auth/login')) {
     api.dispatch(sessionExpired());
+  }
+  const answeredFor = result.meta?.response?.headers.get('X-Heron-User');
+  const shown = (api.getState() as { auth?: { user?: { id: number } | null } }).auth?.user?.id;
+  if (answeredFor && shown !== undefined && Number(answeredFor) !== shown) {
+    reloadForAccountChange();
   }
   return result;
 };

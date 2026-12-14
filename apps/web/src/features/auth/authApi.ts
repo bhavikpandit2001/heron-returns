@@ -1,5 +1,6 @@
 import type { LoginInput, MeDto } from '@heron/shared';
 import { baseApi } from '../../api/baseApi';
+import { announceAccount } from '../../lib/authSync';
 import { signedIn, signedOut } from './authSlice';
 
 export const authApi = baseApi.injectEndpoints({
@@ -24,6 +25,7 @@ export const authApi = baseApi.injectEndpoints({
           // Another user may have been signed in on this tab: start from a clean cache.
           dispatch(baseApi.util.resetApiState());
           dispatch(signedIn(data));
+          announceAccount(data.id);
         } catch {
           // Failed sign-in: the form shows the error from the mutation result.
         }
@@ -35,6 +37,7 @@ export const authApi = baseApi.injectEndpoints({
         await queryFulfilled.catch(() => undefined);
         dispatch(signedOut());
         dispatch(baseApi.util.resetApiState());
+        announceAccount(null);
       },
     }),
   }),

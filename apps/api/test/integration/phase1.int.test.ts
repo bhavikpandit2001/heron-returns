@@ -29,6 +29,17 @@ describe.skipIf(!hasDb)('Phase 1: core domain (MySQL)', () => {
       expect(me.body).toMatchObject({ role: 'agent', organisation: { id: a.orgId } });
     });
 
+    it('names the answering account, so a tab notices a sign-in from another tab', async () => {
+      const s = await signIn(app, a.users.agent.email);
+      expect((await s.get('/api/returns')).headers['x-heron-user']).toBe(String(a.users.agent.id));
+      // Same cookie, now signed in as the admin (as another tab would do).
+      await s.raw
+        .post('/api/auth/login')
+        .set('X-Heron-Csrf', '1')
+        .send({ email: a.users.admin.email, password: PASSWORD });
+      expect((await s.get('/api/returns')).headers['x-heron-user']).toBe(String(a.users.admin.id));
+    });
+
     it('sets an httpOnly, SameSite=Lax session cookie', async () => {
       const s = await signIn(app, a.users.agent.email);
       const res = await s.raw.post('/api/auth/login').set('X-Heron-Csrf', '1').send({

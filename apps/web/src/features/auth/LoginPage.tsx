@@ -5,7 +5,7 @@ import { useForm } from 'react-hook-form';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAppSelector } from '../../app/hooks';
 import { errorMessage } from '../../lib/errors';
-import { useLoginMutation } from './authApi';
+import { useLoginMutation, useMeQuery } from './authApi';
 import { selectAuthStatus } from './authSlice';
 import classes from './LoginPage.module.css';
 
@@ -15,6 +15,8 @@ export function LoginPage() {
   const location = useLocation();
   const from = (location.state as { from?: string } | null)?.from ?? '/';
   const [login, { isLoading, error }] = useLoginMutation();
+  // Already signed in (this page reloaded, or another tab signed in): go straight in.
+  useMeQuery(undefined, { skip: status !== 'unknown' });
   const form = useForm<LoginInput>({
     resolver: zodResolver(loginSchema),
     defaultValues: { email: '', password: '' },

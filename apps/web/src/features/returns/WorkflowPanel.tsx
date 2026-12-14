@@ -129,6 +129,12 @@ function ReassignModal({
       value: String(u.id),
       label: `${u.name} (${u.role === 'admin' ? 'Admin' : 'Agent'})${decided.has(u.id) ? ' · already decided' : ''}`,
     }));
+  // The current approvers keep their names even before (or without) the user list.
+  for (const a of ret.approval?.approvers ?? []) {
+    if (!options.some((o) => o.value === String(a.id))) {
+      options.push({ value: String(a.id), label: a.name });
+    }
+  }
   return (
     <Modal opened={opened} onClose={onClose} title="Reassign approvers" centered>
       <Stack>
