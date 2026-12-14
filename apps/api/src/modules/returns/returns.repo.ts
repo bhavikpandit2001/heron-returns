@@ -10,13 +10,21 @@ import {
   type ProcessingStatus,
   type ProductCategory,
   type ReturnDto,
+  type ReturnListQuery,
   type ReturnReason,
   type ReturnState,
   type ReturnSummaryDto,
   type Role,
 } from '@heron/shared';
 import type { Knex } from 'knex';
-import { isOverdue, returnWindow } from '../../core/dates.js';
+import {
+  addDays,
+  dateInZone,
+  isOverdue,
+  returnWindow,
+  startOfDayInZone,
+} from '../../core/dates.js';
+import { likeContains } from '../../core/pagination.js';
 import { iso, isoRequired, scoped } from '../../core/tenancy.js';
 
 export interface ReturnRow {
@@ -73,6 +81,112 @@ export interface Viewer {
 /** States in which a refund can be overdue. */
 const AWAITING_REFUND: ReturnState[] = ['received', 'inspected'];
 
+const SORT_COLUMNS = {
+  created: 'returns.created_at',
+  value: 'returns.total_minor',
+  delivered: 'returns.delivery_date',
+  due: 'returns.refund_due_date',
+} as const;
+
+/**
+ * The return list for one viewer: role visibility, filters and sort. Overdue is decided in
+ * SQL against today's date in the organisation's timezone, so it pages correctly.
+ */
+export function listReturnsQuery(
+  db: Knex,
+  viewer: Viewer & { orgId: number; timezone: string },
+  q: ReturnListQuery,
+  org: { timezone: string },
+  now: Date,
+) {
+  const query = selectReturn(visibleReturns(db, viewer.orgId, viewer.role));
+  if (q.state?.length) query.whereIn('returns.state', q.state);
+  if (q.reason?.length) query.whereIn('returns.reason', q.reason);
+  if (q.priority) query.where('returns.priority', q.priority);
+  if (q.customerId) query.where('returns.customer_id', q.customerId);
+  if (q.search) {
+    const term = likeContains(q.search);
+    query.where((w) =>
+      w
+        .whereILike('returns.order_number', term)
+        .orWhereILike('returns.customer_name', term)
+        .orWhereILike('customers.name', term),
+    );
+  }
+  if (q.approverId) {
+    const userId = q.approverId;
+    query.where((w) =>
+      w
+        .whereExists((e) =>
+          e
+            .from('return_approvers')
+            .whereRaw('return_approvers.return_id = returns.id')
+            .where('return_approvers.user_id', userId),
+        )
+        .orWhereExists((e) =>
+          e
+            .from('return_approvals')
+            .whereRaw('return_approvals.return_id = returns.id')
+            .where('return_approvals.user_id', userId),
+        ),
+    );
+  }
+  if (q.awaitingMe) {
+    // Pending, the viewer is an approver, didn't submit it and hasn't decided this round.
+    query
+      .where('returns.state', 'pending_approval')
+      .whereNot('returns.submitted_by_user_id', viewer.userId)
+      .whereExists((e) =>
+        e
+          .from('return_approvers')
+          .whereRaw('return_approvers.return_id = returns.id')
+          .where('return_approvers.user_id', viewer.userId),
+      )
+      .whereNotExists((e) =>
+        e
+          .from('return_approvals')
+          .whereRaw('return_approvals.return_id = returns.id')
+          .whereRaw('return_approvals.round = returns.submission_round')
+          .where('return_approvals.user_id', viewer.userId),
+      );
+  }
+  if (q.overdue !== undefined) {
+    const today = dateInZone(now, org.timezone);
+    if (q.overdue) {
+      query.whereIn('returns.state', AWAITING_REFUND).where('returns.refund_due_date', '<', today);
+    } else {
+      query.where((w) =>
+        w
+          .whereNotIn('returns.state', AWAITING_REFUND)
+          .orWhereNull('returns.refund_due_date')
+          .orWhere('returns.refund_due_date', '>=', today),
+      );
+    }
+  }
+  // Upload dates are instants: the viewer's calendar days become UTC ranges.
+  if (q.createdFrom) {
+    query.where('returns.created_at', '>=', startOfDayInZone(q.createdFrom, viewer.timezone));
+  }
+  if (q.createdTo) {
+    query.where(
+      'returns.created_at',
+      '<',
+      startOfDayInZone(addDays(q.createdTo, 1), viewer.timezone),
+    );
+  }
+  if (q.deliveredFrom) query.where('returns.delivery_date', '>=', q.deliveredFrom);
+  if (q.deliveredTo) query.where('returns.delivery_date', '<=', q.deliveredTo);
+
+  const desc = q.sort.startsWith('-');
+  const column = SORT_COLUMNS[q.sort.replace('-', '') as keyof typeof SORT_COLUMNS];
+  // Empty values last in both directions; the id keeps the order stable between pages.
+  query
+    .orderByRaw('?? IS NULL', [column])
+    .orderBy(column, desc ? 'desc' : 'asc')
+    .orderBy('returns.id', desc ? 'desc' : 'asc');
+  return query;
+}
+
 const num = (v: number | string | null) => (v === null ? null : Number(v));
 
 /** Returns a role may see at all. Warehouse users only see returns from approval onwards. */
@@ -114,6 +228,7 @@ export function toSummary(r: ReturnRow, now = new Date()): ReturnSummaryDto {
     reason: r.reason,
     category: r.category,
     priority: r.priority,
+    deliveryDate: r.delivery_date,
     refundDueDate: r.refund_due_date,
     overdue:
       AWAITING_REFUND.includes(r.state) &&

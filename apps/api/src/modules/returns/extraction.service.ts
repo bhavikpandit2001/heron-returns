@@ -2,6 +2,7 @@ import type { ExtractionField, FieldExtraction, ProductCategory } from '@heron/s
 import type { Knex } from 'knex';
 import { logger } from '../../core/logger.js';
 import { scoped } from '../../core/tenancy.js';
+import { notifyReturnChanged } from '../realtime/notify.js';
 import { recordAudit } from '../audit/audit.js';
 import { categoryWithProducts, extractFromLines } from '../extraction/extract.js';
 import { pdfToLines, UnreadablePdfError } from '../extraction/pdfText.js';
@@ -33,6 +34,7 @@ export async function markProcessing(db: Knex, orgId: number, returnId: number):
       processing_error: null,
       processing_attempts: db.raw('processing_attempts + 1'),
     });
+  if (updated === 1) await notifyReturnChanged(db, orgId, returnId);
   return updated === 1;
 }
 
@@ -40,6 +42,7 @@ export async function markFailed(db: Knex, orgId: number, returnId: number, mess
   await scoped(db, 'returns', orgId)
     .where({ id: returnId })
     .update({ processing_status: 'failed', processing_error: message.slice(0, 500) });
+  await notifyReturnChanged(db, orgId, returnId);
 }
 
 /** Back to queued between automatic retries, so the UI doesn't show a scary failure. */
@@ -47,6 +50,7 @@ export async function markRetrying(db: Knex, orgId: number, returnId: number) {
   await scoped(db, 'returns', orgId)
     .where({ id: returnId })
     .update({ processing_status: 'queued' });
+  await notifyReturnChanged(db, orgId, returnId);
 }
 
 export async function processExtraction(

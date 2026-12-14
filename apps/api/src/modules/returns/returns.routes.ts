@@ -14,14 +14,15 @@ import { authOf, requirePermission } from '../../core/auth/middleware.js';
 import { userActor } from '../../core/auth/types.js';
 import { conflict, HttpError, notFound } from '../../core/errors.js';
 import { logger } from '../../core/logger.js';
-import { likeContains, paginate } from '../../core/pagination.js';
+import { paginate } from '../../core/pagination.js';
 import { scoped } from '../../core/tenancy.js';
 import { parse } from '../../core/validate.js';
 import { diff, recordAudit } from '../audit/audit.js';
+import { notifyReturnChanged } from '../realtime/notify.js';
 import type { ExtractionQueue } from './extractionQueue.js';
 import {
+  listReturnsQuery,
   loadReturn,
-  selectReturn,
   toSummary,
   visibleReturns,
   type ReturnRow,
@@ -87,46 +88,26 @@ export function returnsRouter(deps: {
   router.get('/', async (req, res) => {
     const auth = authOf(req);
     const q = parse(returnListQuerySchema, req.query);
-    const query = selectReturn(visibleReturns(db, auth.orgId, auth.role))
-      .orderBy('returns.created_at', 'desc')
-      .orderBy('returns.id', 'desc');
-    if (q.state) query.where('returns.state', q.state);
-    if (q.priority) query.where('returns.priority', q.priority);
-    if (q.awaitingMe) {
-      // Pending, the viewer is an approver, didn't submit it and hasn't decided this round.
-      query
-        .where('returns.state', 'pending_approval')
-        .whereNot('returns.submitted_by_user_id', auth.userId)
-        .whereExists((e) =>
-          e
-            .from('return_approvers')
-            .whereRaw('return_approvers.return_id = returns.id')
-            .where('return_approvers.user_id', auth.userId),
-        )
-        .whereNotExists((e) =>
-          e
-            .from('return_approvals')
-            .whereRaw('return_approvals.return_id = returns.id')
-            .whereRaw('return_approvals.round = returns.submission_round')
-            .where('return_approvals.user_id', auth.userId),
-        );
-    }
-    if (q.search) {
-      const term = likeContains(q.search);
-      query.where((w) =>
-        w
-          .whereILike('returns.order_number', term)
-          .orWhereILike('returns.customer_name', term)
-          .orWhereILike('customers.name', term),
-      );
-    }
     const at = now();
+    const org = await db('organisations').where({ id: auth.orgId }).first('timezone');
+    const query = listReturnsQuery(db, auth, q, org, at);
     res.json(
       await paginate<ReturnRow, ReturnType<typeof toSummary>>(query, {
         ...q,
         map: (r) => toSummary(r, at),
       }),
     );
+  });
+
+  /** Agents and Admins, for the list's approver filter (any role may filter by approver). */
+  router.get('/approvers', async (req, res) => {
+    const auth = authOf(req);
+    const users = await db('users')
+      .where({ org_id: auth.orgId, is_active: true })
+      .whereIn('role', ['agent', 'admin'])
+      .orderBy('name')
+      .select('id', 'name', 'role');
+    res.json({ items: users.map((u) => ({ id: Number(u.id), name: u.name, role: u.role })) });
   });
 
   router.post(
@@ -184,6 +165,7 @@ export function returnsRouter(deps: {
           processing_status: 'failed',
           processing_error: "Couldn't start reading the form. Try again.",
         });
+        await notifyReturnChanged(db, auth.orgId, returnId);
       }
       res.status(201).json(await loadReturn(db, auth.orgId, returnId, auth, now()));
     },
@@ -376,6 +358,7 @@ export function returnsRouter(deps: {
       throw conflict('NOT_FAILED', 'Only a failed reading can be retried.');
     }
     await queue.enqueue({ orgId: auth.orgId, returnId: id });
+    await notifyReturnChanged(db, auth.orgId, id, auth.userId);
     res.status(202).json(await loadReturn(db, auth.orgId, id, auth, now()));
   });
 

@@ -8,6 +8,9 @@ import { logger } from './core/logger.js';
 import { createRedis } from './core/redis.js';
 import { createS3 } from './core/s3.js';
 import { dependencyChecks } from './modules/health/health.js';
+import { setBroadcaster } from './modules/realtime/notify.js';
+import { presenceStore } from './modules/realtime/presence.js';
+import { attachRealtime } from './modules/realtime/socketServer.js';
 import { bullExtractionQueue } from './modules/returns/extractionQueue.js';
 import { s3Storage } from './modules/returns/storage.js';
 
@@ -46,6 +49,17 @@ const app = createApp({
 });
 
 const server = createServer(app);
+// The Socket.IO adapter needs two connections of its own (one is in subscriber mode).
+const pub = createRedis(config.REDIS_URL);
+const sub = createRedis(config.REDIS_URL);
+const io = attachRealtime(server, {
+  db,
+  session: app.locals.sessionMiddleware,
+  presence: presenceStore(redis),
+  pub,
+  sub,
+});
+setBroadcaster(io);
 server.listen(config.PORT, () => logger.info({ port: config.PORT }, 'API listening'));
 
 async function shutdown(signal: string) {
@@ -54,9 +68,17 @@ async function shutdown(signal: string) {
   logger.info({ signal }, 'Shutting down');
   // /readyz now answers 503, so the load balancer stops sending new requests.
   const force = setTimeout(() => process.exit(1), 10_000).unref();
+  // Closes the sockets too (clients reconnect to the other API container), then the server.
+  void io.close();
   server.close(async () => {
     await extractionQueue.close().catch(() => undefined);
-    await Promise.allSettled([db.destroy(), redis.quit(), queueConnection.quit()]);
+    await Promise.allSettled([
+      db.destroy(),
+      redis.quit(),
+      queueConnection.quit(),
+      pub.quit(),
+      sub.quit(),
+    ]);
     s3.destroy();
     clearTimeout(force);
     process.exit(0);

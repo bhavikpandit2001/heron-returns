@@ -10,12 +10,12 @@
 | 1 | [Core domain](phases/phase-1-core-domain.md) | ✅ Done | 2026-12-14 | 2026-12-14 | Native: api 52/53 (only S3 check: S3 not installed yet), web 7/7 | All 19 integration tests pass. Docker run in Phase 7 |
 | 2 | [Returns & extraction](phases/phase-2-returns-extraction.md) | ✅ Done | 2026-12-14 | 2026-12-14 | Native: api 154/154 (83 extraction, 18 Phase 2 integration), web 7/7 | Upload → read → correct works in the browser. Docker run in Phase 7 |
 | 3 | [Workflow & rules](phases/phase-3-workflow-rules.md) | ✅ Done | 2026-12-14 | 2026-12-14 | Native: api 211/211 (35 date/rule unit, 21 Phase 3 integration), web 9/9 | Full lifecycle checked in the browser. Docker run in Phase 7 |
-| 4 | [List, realtime, concurrency](phases/phase-4-list-realtime.md) | ⬜ Not started | — | — | — | |
+| 4 | [List, realtime, concurrency](phases/phase-4-list-realtime.md) | ✅ Done | 2026-12-14 | 2026-12-14 | Native: api 229/229 (17 Phase 4 integration incl. two API instances over Redis), web 9/9 | Live updates and presence checked in the browser. 200k-row timing and Docker in Phase 7 |
 | 5 | [Integrations](phases/phase-5-integrations.md) | ⬜ Not started | — | — | — | |
 | 6 | [Admin features](phases/phase-6-admin-features.md) | ⬜ Not started | — | — | — | |
 | 7 | [Scale & submission](phases/phase-7-scale-submission.md) | ⬜ Not started | — | — | — | |
 
-**Overall progress:** 4 / 8 phases done
+**Overall progress:** 5 / 8 phases done
 
 ---
 
@@ -27,6 +27,11 @@
 - Delivered: ...
 - Deviations / left out: ...
 -->
+
+### 2026-12-14 — Phase 4: List, realtime, concurrency → ✅ Done
+- Tests (native MySQL 8.4 + Memurai + SeaweedFS): api 229 passed, 0 failed; web 9 passed. Lint, typecheck, Prettier, builds clean; index migration rolls back and reapplies.
+- Delivered: list filters (several states and reasons, priority, customer, approver, waiting for me, overdue in SQL, upload and delivery date ranges), sorting by upload, value, delivery and refund due date with empty values last, indexes; Socket.IO with the Redis adapter (websocket only, session sign-in, origin check), events after commit from the audit writer, stock and the worker; presence with heartbeat; web filters in the address bar, live list and return page, "also viewing" avatars, banner instead of overwriting unsaved edits.
+- Deviations: offset paging with exact totals (timing checked in Phase 7); filters in the URL rather than a Redux slice; rooms per organisation and role; conflict code stays `VERSION_CONFLICT`. See the phase file.
 
 ### 2026-12-14 — Phase 3: Workflow & rules → ✅ Done
 - Tests (native MySQL 8.4 + Memurai + SeaweedFS): api 211 passed, 0 failed; web 9 passed. Lint, typecheck, Prettier, builds clean; migration rolls back and reapplies.

@@ -9,6 +9,7 @@ re-run the earlier sections before marking a phase ✅ (quick regression).
 | 1 Core domain | 1–5, 10 |
 | 2 Returns & extraction | 6–9, 10 |
 | 3 Workflow & rules | 12, 13 |
+| 4 List & live updates | 14, 15 |
 
 ## Before you start
 
@@ -187,3 +188,36 @@ electronics (over £150 and Electronics → 2 Admin approvals, High), 2 Late cha
 | 13.7 | Switch it off | Greyed with "Off"; submissions skip it |
 | 13.8 | Delete it → confirm | Gone. Returns it decided still name it on their approval card |
 | 13.9 | `admin@bluepeak.test` → Approval rules | Only Bluepeak's 2 rules (Apparel over $150, Damaged items) |
+
+## 14. Return list (`admin@northwind.test` → Returns)
+
+| # | Steps | Expected |
+|---|---|---|
+| 14.1 | State: Received + Inspected + Refunded | Only those states; the address bar shows `state=received,inspected,refunded` |
+| 14.2 | Copy the address, open it in a new tab | Same filters and results |
+| 14.3 | Click **Refund due** twice | ↑ earliest due first (NW-600011, overdue, first), then ↓; returns without a due date stay at the bottom both ways |
+| 14.4 | Click **Value** | Highest first; returns without a value last |
+| 14.5 | Tick **Refund overdue** | Only NW-600011 |
+| 14.6 | **More filters** → Approver: Jordan Reyes | Returns Jordan is or was asked to approve (e.g. NW-600087) |
+| 14.7 | More filters → Customer: Ana Souza | Only her returns; the button shows "Fewer filters (1)" |
+| 14.8 | More filters → Delivered from / to around a seeded delivery date | Both ends included |
+| 14.9 | **Clear filters** | Everything back; sort kept |
+| 14.10 | `warehouse@` → Returns, try State: Requested | "No returns match these filters." |
+| 14.11 | `agent2@` → **Waiting for my approval** | Only returns waiting for Sam; the state and approver filters are hidden |
+
+## 15. Live updates (two browsers, e.g. a normal and a private window)
+
+Sign in as `admin@northwind.test` in window A and `agent@northwind.test` in window B.
+
+| # | Steps | Expected |
+|---|---|---|
+| 15.1 | Both on Returns | A green **Live** badge |
+| 15.2 | B uploads a sample PDF | It appears in A's list at once, Queued, then Read with its values, without reloading |
+| 15.3 | Both open NW-600112 | Each sees the other's avatar ("Alex is here too" / "Priya is here too") |
+| 15.4 | B goes back to the list | A's avatar row empties within a second |
+| 15.5 | A on NW-600112 without typing anything; B changes the notes and saves | A's page shows the new notes by itself |
+| 15.6 | A types in Order number (don't save); B changes the notes and saves | A keeps what they typed and gets the orange "Someone else changed this return" banner; **Reload** shows B's notes and drops A's typing |
+| 15.7 | A types and saves with nobody else editing | "Return saved", no banner |
+| 15.8 | B approves or submits a return while A has the list open | A's list row changes state without reloading |
+| 15.9 | A on Products & stock; in B sign in as `warehouse@` and adjust a product's stock | A's stock number changes without reloading |
+| 15.10 | Stop the API for a few seconds, then start it | The badge turns grey **Offline**, then back to **Live**; the list catches up |

@@ -1,3 +1,4 @@
+import { Emitter } from '@socket.io/redis-emitter';
 import { Queue, UnrecoverableError, Worker } from 'bullmq';
 import { env } from './config/env.js';
 import { createDb } from './core/db.js';
@@ -11,6 +12,7 @@ import {
   PermanentExtractionError,
   processExtraction,
 } from './modules/returns/extraction.service.js';
+import { setBroadcaster } from './modules/realtime/notify.js';
 import { s3Storage } from './modules/returns/storage.js';
 
 const config = env();
@@ -18,6 +20,9 @@ const connection = createRedis(config.REDIS_URL, { forBullMq: true });
 const db = createDb(config);
 const s3 = createS3(config);
 const storage = s3Storage(s3, config.S3_BUCKET);
+// Live updates from the worker reach browsers through the API containers' Socket.IO adapter.
+const emitterConnection = createRedis(config.REDIS_URL);
+setBroadcaster(new Emitter(emitterConnection));
 
 // A heartbeat job proves the worker consumes jobs from Redis (shown on /readyz in later phases).
 const systemQueue = new Queue(QUEUES.system, { connection });
@@ -88,7 +93,7 @@ async function shutdown(signal: string) {
   // Let running jobs finish before closing connections.
   await Promise.allSettled([systemWorker.close(), extractionWorker.close()]);
   await systemQueue.close();
-  await Promise.allSettled([connection.quit(), db.destroy()]);
+  await Promise.allSettled([connection.quit(), emitterConnection.quit(), db.destroy()]);
   s3.destroy();
   clearTimeout(force);
   process.exit(0);

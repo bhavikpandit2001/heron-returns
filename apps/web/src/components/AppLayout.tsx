@@ -12,7 +12,8 @@ import {
 import { useDisclosure } from '@mantine/hooks';
 import { NavLink as RouterNavLink, Outlet, useLocation } from 'react-router-dom';
 import { useLogoutMutation } from '../features/auth/authApi';
-import { ROLE_LABELS } from '../lib/format';
+import { initials, ROLE_LABELS } from '../lib/format';
+import { useLiveUpdates } from '../lib/liveUpdates';
 import { useCurrentUser } from '../lib/usePermission';
 import classes from './AppLayout.module.css';
 
@@ -34,20 +35,12 @@ const ADMIN: NavItem[] = [
   { to: '/users', label: 'Users', icon: '🧑‍💼', permission: 'users:manage' },
 ];
 
-function initials(name: string) {
-  return name
-    .split(/\s+/)
-    .map((p) => p[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
-}
-
 export function AppLayout() {
   const user = useCurrentUser();
   const [opened, { toggle, close }] = useDisclosure();
   const [logout, { isLoading: signingOut }] = useLogoutMutation();
   const location = useLocation();
+  useLiveUpdates();
 
   const visible = (items: NavItem[]) =>
     items.filter((i) => !i.permission || can(user.role, i.permission));

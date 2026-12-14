@@ -13,7 +13,8 @@ import {
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMemo, useState } from 'react';
-import { errorMessage } from '../../lib/errors';
+import { errorCode, errorMessage } from '../../lib/errors';
+import { useReportDirty } from './editGuard';
 import { formatMoney, fromMinor, toMinor } from '../../lib/format';
 import { useListProductsQuery } from '../products/productsApi';
 import { ConfidenceBadge } from './badges';
@@ -88,6 +89,7 @@ export function ItemsEditor({ ret, canEdit }: { ret: ReturnDto; canEdit: boolean
   const dirty =
     JSON.stringify(rows.map(({ key: _k, ...r }) => r)) !==
     JSON.stringify(toRows(ret).map(({ key: _k, ...r }) => r));
+  const guard = useReportDirty('items', dirty);
   const sum = rows.reduce((s, r) => s + (Number(r.quantity) || 0) * (toMinor(r.unitPrice) ?? 0), 0);
   const mismatch = ret.totalMinor !== null && rows.length > 0 && sum !== ret.totalMinor;
 
@@ -114,7 +116,8 @@ export function ItemsEditor({ ret, canEdit }: { ret: ReturnDto; canEdit: boolean
       }).unwrap();
       notifications.show({ color: 'green', message: 'Items saved' });
     } catch (err) {
-      setError(errorMessage(err));
+      if (errorCode(err) === 'VERSION_CONFLICT') guard.conflict();
+      else setError(errorMessage(err));
     }
   };
 

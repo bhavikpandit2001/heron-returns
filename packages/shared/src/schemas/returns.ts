@@ -80,6 +80,7 @@ export interface ReturnSummaryDto {
   reason: ReturnReason | null;
   category: ProductCategory | null;
   priority: Priority | null;
+  deliveryDate: string | null;
   /** Calendar date in the organisation's timezone, set when the parcel is received. */
   refundDueDate: string | null;
   /** Received or inspected, not refunded, and the organisation's date is past the due date. */
@@ -89,7 +90,6 @@ export interface ReturnSummaryDto {
 
 export interface ReturnDto extends ReturnSummaryDto {
   version: number;
-  deliveryDate: string | null;
   reasonRaw: string | null;
   notes: string | null;
   processingError: string | null;
@@ -166,16 +166,53 @@ export const returnItemsSchema = z.object({
 });
 export type ReturnItemsInput = z.infer<typeof returnItemsSchema>;
 
+/** A comma-separated list in the query string, e.g. `state=approved,received`. */
+const csvOf = <const T extends readonly [string, ...string[]]>(values: T) =>
+  z
+    .string()
+    .transform((s) => s.split(',').filter(Boolean))
+    .pipe(z.array(z.enum(values)).max(values.length));
+
+const flag = z
+  .enum(['true', 'false'])
+  .transform((v) => v === 'true')
+  .optional();
+
+export const RETURN_SORTS = [
+  '-created',
+  'created',
+  '-value',
+  'value',
+  '-delivered',
+  'delivered',
+  '-due',
+  'due',
+] as const;
+export type ReturnSort = (typeof RETURN_SORTS)[number];
+
 export const returnListQuerySchema = z.object({
-  page: z.coerce.number().int().min(1).default(1),
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
   search: z.string().trim().max(100).optional(),
-  state: z.enum(RETURN_STATES).optional(),
-  /** Only returns waiting for the signed-in user's approval. */
-  awaitingMe: z
-    .enum(['true', 'false'])
-    .transform((v) => v === 'true')
-    .optional(),
+  state: csvOf(RETURN_STATES).optional(),
+  reason: csvOf(RETURN_REASONS).optional(),
   priority: z.enum(PRIORITIES).optional(),
+  customerId: z.coerce.number().int().positive().optional(),
+  /** Returns this person is (or was) asked to approve, or decided on. */
+  approverId: z.coerce.number().int().positive().optional(),
+  /** Only returns waiting for the signed-in user's approval. */
+  awaitingMe: flag,
+  /** Unrefunded returns past their refund due date. */
+  overdue: flag,
+  /** Upload date, in the signed-in user's timezone; both ends included. */
+  createdFrom: isoDate.optional(),
+  createdTo: isoDate.optional(),
+  /** Delivery date (a calendar date); both ends included. */
+  deliveredFrom: isoDate.optional(),
+  deliveredTo: isoDate.optional(),
+  /** Column, newest/largest first with "-". Empty values sort last. */
+  sort: z.enum(RETURN_SORTS).default('-created'),
 });
+/** The list filters as they travel in the query string. */
+export type ReturnListParams = z.input<typeof returnListQuerySchema>;
 export type ReturnListQuery = z.infer<typeof returnListQuerySchema>;

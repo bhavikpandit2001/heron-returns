@@ -3,16 +3,13 @@ import type {
   Paginated,
   ReturnDto,
   ReturnItemsInput,
-  ReturnListQuery,
+  ReturnListParams,
   ReturnSummaryDto,
   ReturnUpdateInput,
 } from '@heron/shared';
 import { baseApi } from '../../api/baseApi';
 
-/** Query-string form of the list filters. */
-export type ReturnListParams = Partial<Omit<ReturnListQuery, 'awaitingMe'>> & {
-  awaitingMe?: 'true';
-};
+export type { ReturnListParams };
 
 export type WorkflowAction =
   'submit' | 'approve' | 'hold' | 'reject' | 'reassign' | 'receive' | 'inspect' | 'refund';
@@ -21,7 +18,12 @@ export const returnsApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
     listReturns: build.query<Paginated<ReturnSummaryDto>, ReturnListParams>({
       query: (params) => ({ url: 'api/returns', params }),
-      providesTags: ['Returns'],
+      providesTags: [{ type: 'Returns', id: 'LIST' }],
+    }),
+    /** Agents and Admins, for the approver filter. */
+    listApprovers: build.query<{ items: { id: number; name: string; role: string }[] }, void>({
+      query: () => 'api/returns/approvers',
+      providesTags: ['Users'],
     }),
     getReturn: build.query<ReturnDto, number>({
       query: (id) => `api/returns/${id}`,
@@ -84,6 +86,7 @@ export const returnsApi = baseApi.injectEndpoints({
 
 export const {
   useListReturnsQuery,
+  useListApproversQuery,
   useGetReturnQuery,
   useUploadReturnMutation,
   useUpdateReturnMutation,

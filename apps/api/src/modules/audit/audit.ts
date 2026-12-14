@@ -1,5 +1,6 @@
 import type { Knex } from 'knex';
 import type { Actor } from '../../core/auth/types.js';
+import { afterCommit, notifyReturnChanged, productChanged } from '../realtime/notify.js';
 
 export type AuditEntity =
   'user' | 'customer' | 'product' | 'stock_movement' | 'organisation' | 'return' | 'approval_rule';
@@ -18,7 +19,10 @@ export function diff(before: Record<string, unknown>, after: Record<string, unkn
   return changes;
 }
 
-/** Writes an audit row in the caller's transaction, so it commits or rolls back with the change. */
+/**
+ * Writes an audit row in the caller's transaction, so it commits or rolls back with the
+ * change, and announces the change live once it commits.
+ */
 export async function recordAudit(
   trx: Knex | Knex.Transaction,
   entry: {
@@ -40,4 +44,12 @@ export async function recordAudit(
     action: entry.action,
     changes: entry.changes ? JSON.stringify(entry.changes) : null,
   });
+  // Every audited change is also a live update for the people looking at it.
+  if (entry.entityType === 'return') {
+    const by = entry.actor.type === 'user' ? entry.actor.userId : null;
+    await notifyReturnChanged(trx, entry.orgId, entry.entityId, by);
+  }
+  if (entry.entityType === 'product') {
+    afterCommit(trx, () => productChanged(entry.orgId, entry.entityId));
+  }
 }

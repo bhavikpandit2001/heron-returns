@@ -8,6 +8,7 @@ import {
 import {
   Alert,
   Anchor,
+  Avatar,
   Button,
   Grid,
   Group,
@@ -20,22 +21,32 @@ import {
   Textarea,
   TextInput,
   Title,
+  Tooltip,
 } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { errorCode, errorMessage } from '../../lib/errors';
 import {
   CATEGORY_LABELS,
   formatDateTime,
   fromMinor,
+  initials,
   REASON_LABELS,
   toMinor,
 } from '../../lib/format';
+import {
+  usePresence,
+  useSocketConnected,
+  useSocketEvent,
+  type ReturnChangedEvent,
+  type Viewer,
+} from '../../lib/socket';
 import { useCurrentUser, usePermission } from '../../lib/usePermission';
 import { useListCustomersQuery } from '../customers/customersApi';
 import { ConfidenceBadge, ProcessingBadge, StateBadge } from './badges';
+import { EditGuardContext, useReportDirty, type EditGuard } from './editGuard';
 import { HistoryPanel } from './HistoryPanel';
 import { ItemsEditor } from './ItemsEditor';
 import { WorkflowPanel } from './WorkflowPanel';
@@ -156,17 +167,48 @@ function CustomerPicker({
 
 export function ReturnDetailPage() {
   const id = Number(useParams().id);
-  // Poll while the form is being read; stop once it's done or failed.
+  const user = useCurrentUser();
+  const live = useSocketConnected();
+  // Poll while the form is being read, but only if live updates aren't connected.
   const cached = returnsApi.endpoints.getReturn.useQueryState(id);
   const status = cached.data?.processingStatus;
   const {
     data: ret,
     error,
     isLoading,
+    refetch,
   } = useGetReturnQuery(id, {
     skip: !Number.isInteger(id),
-    pollingInterval: status === 'queued' || status === 'processing' ? 1500 : 0,
+    refetchOnMountOrArgChange: true,
+    pollingInterval: !live && (status === 'queued' || status === 'processing') ? 1500 : 0,
   });
+  const viewers = usePresence(id, user.id);
+
+  // Unsaved edits: a live change then shows a banner instead of replacing the forms.
+  const dirty = useRef({ details: false, items: false });
+  const [stale, setStale] = useState(false);
+  const guard = useMemo<EditGuard>(
+    () => ({
+      reportDirty: (part, value) => {
+        dirty.current[part] = value;
+      },
+      conflict: () => setStale(true),
+    }),
+    [],
+  );
+  const version = ret?.version;
+  const onChanged = useCallback(
+    (e: ReturnChangedEvent) => {
+      if (e.id !== id || version === undefined || e.version <= version) return;
+      const editing = dirty.current.details || dirty.current.items;
+      // Our own save answers with the new version anyway.
+      if (editing && e.by === user.id) return;
+      if (editing) setStale(true);
+      else void refetch();
+    },
+    [id, version, user.id, refetch],
+  );
+  useSocketEvent('return.changed', onChanged);
 
   if (error) {
     return (
@@ -179,11 +221,67 @@ export function ReturnDetailPage() {
     );
   }
   if (isLoading || !ret) return <Skeleton h={300} />;
-  // A new version (saved, or reading finished) starts the form afresh from the server's values.
-  return <ReturnView key={`${ret.id}:${ret.version}`} ret={ret} />;
+  return (
+    <EditGuardContext.Provider value={guard}>
+      {stale && (
+        <Alert color="orange" mb="md" title="Someone else changed this return">
+          <Group justify="space-between">
+            <Text size="sm">
+              Your unsaved changes can't be saved over theirs. Reload to see the latest version
+              (your unsaved changes will be lost), or copy what you need first.
+            </Text>
+            <Button
+              color="orange"
+              size="xs"
+              onClick={() => {
+                setStale(false);
+                dirty.current = { details: false, items: false };
+                void refetch();
+              }}
+            >
+              Reload
+            </Button>
+          </Group>
+        </Alert>
+      )}
+      {/* A new version (saved, or reading finished) starts the forms afresh from the server. */}
+      <ReturnView key={`${ret.id}:${ret.version}`} ret={ret} viewers={viewers} />
+    </EditGuardContext.Provider>
+  );
 }
 
-function ReturnView({ ret }: { ret: ReturnDto }) {
+/** Avatars of the other people who have this return open right now. */
+function Viewers({ viewers }: { viewers: Viewer[] }) {
+  if (viewers.length === 0) return null;
+  const names = viewers.map((v) => v.name);
+  const label =
+    names.length === 1 ? `${names[0]} is also viewing` : `${names.join(', ')} are also viewing`;
+  return (
+    <Tooltip label={label}>
+      <Group gap={6} aria-label={label}>
+        <Avatar.Group spacing="xs">
+          {viewers.slice(0, 4).map((v) => (
+            <Avatar key={v.userId} size="sm" radius="xl" color="blue">
+              {initials(v.name)}
+            </Avatar>
+          ))}
+          {viewers.length > 4 && (
+            <Avatar size="sm" radius="xl">
+              +{viewers.length - 4}
+            </Avatar>
+          )}
+        </Avatar.Group>
+        <Text size="xs" c="dimmed">
+          {viewers.length === 1
+            ? `${viewers[0]!.name.split(' ')[0]} is here too`
+            : `${viewers.length} others here`}
+        </Text>
+      </Group>
+    </Tooltip>
+  );
+}
+
+function ReturnView({ ret, viewers }: { ret: ReturnDto; viewers: Viewer[] }) {
   const id = ret.id;
   const user = useCurrentUser();
   const canEditRole = usePermission('returns:edit');
@@ -235,13 +333,12 @@ function ReturnView({ ret }: { ret: ReturnDto }) {
         }
       ).data?.error?.details?.fields;
       if (fields) setFieldErrors(Object.fromEntries(fields.map((f) => [f.field, f.message])));
-      else if (errorCode(err) === 'VERSION_CONFLICT') {
-        notifications.show({ color: 'orange', message: errorMessage(err) });
-      }
+      else if (errorCode(err) === 'VERSION_CONFLICT') guard.conflict();
     }
   };
 
   const dirty = JSON.stringify(form) !== JSON.stringify(toForm(ret));
+  const guard = useReportDirty('details', dirty);
 
   return (
     <Stack>
@@ -259,6 +356,7 @@ function ReturnView({ ret }: { ret: ReturnDto }) {
             Uploaded by {ret.createdBy.name} · {formatDateTime(ret.createdAt, user.timezone)}
           </Text>
         </div>
+        <Viewers viewers={viewers} />
       </Group>
 
       {reading && (

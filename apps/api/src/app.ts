@@ -75,25 +75,26 @@ export function createApp(opts: AppOptions): Express {
 
   const api = express.Router();
   api.use(express.json({ limit: '1mb' }));
-  api.use(
-    session({
-      name: SESSION_COOKIE,
-      store: opts.sessionStore,
-      secret: opts.sessionSecret,
-      resave: false,
-      saveUninitialized: false,
-      // Each request pushes the expiry forward: an idle timeout, not a fixed one.
-      rolling: true,
-      proxy: true,
-      cookie: {
-        httpOnly: true,
-        sameSite: 'lax',
-        secure: opts.cookieSecure,
-        maxAge: opts.sessionTtlMs,
-        path: '/',
-      },
-    }),
-  );
+  const sessionMiddleware = session({
+    name: SESSION_COOKIE,
+    store: opts.sessionStore,
+    secret: opts.sessionSecret,
+    resave: false,
+    saveUninitialized: false,
+    // Each request pushes the expiry forward: an idle timeout, not a fixed one.
+    rolling: true,
+    proxy: true,
+    cookie: {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: opts.cookieSecure,
+      maxAge: opts.sessionTtlMs,
+      path: '/',
+    },
+  });
+  // Socket.IO signs people in with the same session (see attachRealtime).
+  app.locals.sessionMiddleware = sessionMiddleware;
+  api.use(sessionMiddleware);
   api.use(requireCsrfHeader);
 
   api.get('/', (_req, res) => {

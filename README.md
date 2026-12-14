@@ -173,3 +173,9 @@ return-form reader copes with.
 - **Dates:** the return window uses the date in the customer's timezone and the refund
   deadline the date in the organisation's timezone; all day counting is on calendar dates, so
   clock changes can't move a deadline.
+- **Live updates:** Socket.IO on each API container (websocket only, so no sticky sessions),
+  with the Redis adapter so a change made through one container reaches people connected to
+  the other; the worker publishes through Redis too. Events are sent only after the database
+  change commits and carry ids, not data: browsers refetch, so the same access rules apply.
+  An open return with unsaved edits is never refreshed under the user: a banner offers to
+  reload instead. Details: [docs/phases/phase-4-list-realtime.md](docs/phases/phase-4-list-realtime.md).

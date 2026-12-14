@@ -250,3 +250,28 @@ describe('rule validation', () => {
     }
   });
 });
+
+describe('start of a day in a timezone', () => {
+  it('finds local midnight as a UTC instant, on normal and clock-change days', async () => {
+    const { startOfDayInZone } = await import('../../src/core/dates.js');
+    expect(startOfDayInZone('2026-10-10', 'Europe/London').toISOString()).toBe(
+      '2026-10-09T23:00:00.000Z',
+    );
+    expect(startOfDayInZone('2026-12-10', 'Europe/London').toISOString()).toBe(
+      '2026-12-10T00:00:00.000Z',
+    );
+    expect(startOfDayInZone('2026-12-10', 'America/New_York').toISOString()).toBe(
+      '2026-12-10T05:00:00.000Z',
+    );
+    expect(startOfDayInZone('2026-12-10', 'Asia/Tokyo').toISOString()).toBe(
+      '2026-12-09T15:00:00.000Z',
+    );
+    // 25 Oct 2026: London's clocks go back at 02:00; the day still starts at 00:00 BST.
+    expect(startOfDayInZone('2026-10-25', 'Europe/London').toISOString()).toBe(
+      '2026-10-24T23:00:00.000Z',
+    );
+    expect(startOfDayInZone('2026-03-08', 'America/New_York').toISOString()).toBe(
+      '2026-03-08T05:00:00.000Z',
+    );
+  });
+});

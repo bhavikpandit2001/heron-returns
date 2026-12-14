@@ -88,3 +88,39 @@ export function refundDueDate(receivedAt: Date, orgTz: string, deadlineDays: num
 export function isOverdue(dueDate: string, orgTz: string, now: Date): boolean {
   return dateInZone(now, orgTz) > dueDate;
 }
+
+/** How far `timeZone` is ahead of UTC at `instant`, in milliseconds. */
+function zoneOffsetMs(instant: Date, timeZone: string): number {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    })
+      .formatToParts(instant)
+      .map((p) => [p.type, p.value]),
+  );
+  const asUtc = Date.UTC(
+    Number(parts.year),
+    Number(parts.month) - 1,
+    Number(parts.day),
+    Number(parts.hour),
+    Number(parts.minute),
+    Number(parts.second),
+  );
+  return asUtc - Math.floor(instant.getTime() / 1000) * 1000;
+}
+
+/** The instant a calendar day starts in `timeZone` (for "uploaded on or after" filters). */
+export function startOfDayInZone(date: string, timeZone: string): Date {
+  const midnightUtc = toUtcDays(date) * 86_400_000;
+  // Twice: the offset at the guessed instant can differ on a clock-change day.
+  let guess = midnightUtc - zoneOffsetMs(new Date(midnightUtc), timeZone);
+  guess = midnightUtc - zoneOffsetMs(new Date(guess), timeZone);
+  return new Date(guess);
+}

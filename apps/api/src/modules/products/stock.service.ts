@@ -1,5 +1,6 @@
 import type { StockMovementType } from '@heron/shared';
 import type { Knex } from 'knex';
+import { afterCommit, stockChanged } from '../realtime/notify.js';
 import type { Actor } from '../../core/auth/types.js';
 import { HttpError, notFound } from '../../core/errors.js';
 import { recordAudit } from '../audit/audit.js';
@@ -62,6 +63,9 @@ export async function applyStockMovement(
   if (affected === 0) throw new InsufficientStockError(-input.quantity, product.stock, product.sku);
 
   const stockAfter = Number(product.stock);
+  afterCommit(trx, () =>
+    stockChanged(input.orgId, { productId: input.productId, stock: stockAfter }),
+  );
   const stockBefore = stockAfter - input.quantity;
   const [movementId] = await trx('stock_movements').insert({
     org_id: input.orgId,
