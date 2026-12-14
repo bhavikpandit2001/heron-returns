@@ -1,7 +1,8 @@
 import type { Knex } from 'knex';
 import type { Actor } from '../../core/auth/types.js';
 
-export type AuditEntity = 'user' | 'customer' | 'product' | 'stock_movement' | 'organisation';
+export type AuditEntity =
+  'user' | 'customer' | 'product' | 'stock_movement' | 'organisation' | 'return';
 
 export type Changes = Record<string, { from: unknown; to: unknown }>;
 

@@ -54,6 +54,7 @@ export async function signIn(app: Parameters<typeof request.agent>[0], email: st
     get: (url: string) => agent.get(url),
     post: (url: string, body?: object) => agent.post(url).set('X-Heron-Csrf', '1').send(body),
     patch: (url: string, body?: object) => agent.patch(url).set('X-Heron-Csrf', '1').send(body),
+    put: (url: string, body?: object) => agent.put(url).set('X-Heron-Csrf', '1').send(body),
     raw: agent,
   };
 }

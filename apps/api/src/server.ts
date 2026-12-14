@@ -8,11 +8,16 @@ import { logger } from './core/logger.js';
 import { createRedis } from './core/redis.js';
 import { createS3 } from './core/s3.js';
 import { dependencyChecks } from './modules/health/health.js';
+import { bullExtractionQueue } from './modules/returns/extractionQueue.js';
+import { s3Storage } from './modules/returns/storage.js';
 
 const config = env();
 const db = createDb(config);
 const redis = createRedis(config.REDIS_URL);
 const s3 = createS3(config);
+// BullMQ needs its own connection (blocking commands, no per-request retry limit).
+const queueConnection = createRedis(config.REDIS_URL, { forBullMq: true });
+const extractionQueue = bullExtractionQueue(queueConnection);
 
 const sessionTtlMs = config.SESSION_TTL_HOURS * 3600 * 1000;
 
@@ -33,6 +38,8 @@ const app = createApp({
     duration: 15 * 60,
   }),
   readinessChecks: dependencyChecks({ db, redis, s3, bucket: config.S3_BUCKET }),
+  storage: s3Storage(s3, config.S3_BUCKET),
+  extractionQueue,
   readinessTimeoutMs: config.READINESS_TIMEOUT_MS,
   trustProxy: config.TRUST_PROXY,
   isShuttingDown: () => shuttingDown,
@@ -48,7 +55,8 @@ async function shutdown(signal: string) {
   // /readyz now answers 503, so the load balancer stops sending new requests.
   const force = setTimeout(() => process.exit(1), 10_000).unref();
   server.close(async () => {
-    await Promise.allSettled([db.destroy(), redis.quit()]);
+    await extractionQueue.close().catch(() => undefined);
+    await Promise.allSettled([db.destroy(), redis.quit(), queueConnection.quit()]);
     s3.destroy();
     clearTimeout(force);
     process.exit(0);

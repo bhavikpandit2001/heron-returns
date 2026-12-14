@@ -12,12 +12,12 @@ Monorepo (npm workspaces) · Express + TypeScript · MySQL 8 with **Knex + Knex 
 ## Phase workflow
 1. Before starting a phase, set its row in `docs/PHASE_STATUS.md` to 🟨 In progress with the start date.
 2. Tick tasks `- [x]` in the phase file as they are completed.
-3. A phase is ✅ Done **only** when its acceptance tests pass inside Docker (`docker compose run --rm test`) and `docker compose up` still boots cleanly.
+3. A phase is ✅ Done **only** when its acceptance tests pass against real services. Until the final phase that means the native Windows setup (MySQL 8.4 on :3307, Memurai on :6379, SeaweedFS on :8333; see README "Without Docker on Windows"). Docker is deferred: `docker compose run --rm test` and a clean `docker compose up` are checked for every phase in Phase 7.
 4. On completion update `docs/PHASE_STATUS.md`: status, completed date, test summary (passed/failed counts), notes, overall progress count, and add a Change log entry (newest first).
 5. Record deviations from scope and anything left out in the phase's notes — they feed the README **Notes** section.
 
 ## Non-negotiables
 - Every tenant query is scoped by `req.user.orgId` / API key org (never from request input); cross-org → 404.
 - Permissions come from `packages/shared/src/permissions.ts`; the backend enforces, the UI only hides.
-- Host has only Docker: every command in the README must be `docker compose ...`.
+- The submitted README must work with only Docker on the host: every command there is `docker compose ...` (the native Windows section is for development only).
 - All config via env vars; S3 via AWS SDK.

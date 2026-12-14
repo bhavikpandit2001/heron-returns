@@ -2,6 +2,8 @@ import session from 'express-session';
 import knex from 'knex';
 import { RateLimiterMemory } from 'rate-limiter-flexible';
 import { createApp, type AppOptions } from '../../src/app.js';
+import { recordingQueue } from '../../src/modules/returns/extractionQueue.js';
+import { memoryStorage } from '../../src/modules/returns/storage.js';
 
 /**
  * App with in-memory session store and rate limiter. Without `db`, it gets a Knex
@@ -17,6 +19,8 @@ export function testApp(overrides: Partial<AppOptions> = {}) {
     addressKey: Buffer.alloc(32, 1),
     loginLimiter: new RateLimiterMemory({ points: 5, duration: 60 }),
     readinessChecks: {},
+    storage: memoryStorage(),
+    extractionQueue: recordingQueue(),
     ...overrides,
   });
 }

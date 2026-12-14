@@ -8,6 +8,7 @@ import { LoginPage } from '../features/auth/LoginPage';
 import { CustomersPage } from '../features/customers/CustomersPage';
 import { ProductDetailPage } from '../features/products/ProductDetailPage';
 import { ProductsPage } from '../features/products/ProductsPage';
+import { ReturnDetailPage } from '../features/returns/ReturnDetailPage';
 import { ReturnsPage } from '../features/returns/ReturnsPage';
 import { StatusPage } from '../features/status/StatusPage';
 import { UsersPage } from '../features/users/UsersPage';
@@ -25,6 +26,7 @@ export function App() {
             <Route element={<AppLayout />}>
               <Route index element={<Navigate to="/returns" replace />} />
               <Route path="/returns" element={<ReturnsPage />} />
+              <Route path="/returns/:id" element={<ReturnDetailPage />} />
               <Route
                 path="/customers"
                 element={

@@ -113,24 +113,39 @@ npm run dev -w @heron/web   # Vite on :5173, proxies the API to localhost:3100
                             # (VITE_PROXY_TARGET=http://localhost:8080 to use the Docker stack)
 ```
 
-### Without Docker on Windows (MySQL 8.4 + Memurai)
+### Without Docker on Windows (MySQL 8.4 + Memurai + SeaweedFS)
 
-Used while Docker wasn't available on the dev machine. MySQL runs from a project-local data
-folder (`.local/`, git-ignored) on port 3307; Memurai (Redis-compatible) runs as a Windows service on 6379.
-S3 storage isn't covered, so `/readyz` reports `s3: fail` and file uploads (Phase 2) need SeaweedFS.
+Used while Docker wasn't available on the dev machine. Everything lives in `.local/` (git-ignored).
+
+| Service | How it runs | Port |
+|---|---|---|
+| MySQL 8.4.9 | `infra/dev-windows/start-mysql.ps1` (data in `.local\mysql\data`) | 3307 |
+| Memurai 4.1.2 (Redis-compatible) | Windows service, starts on its own | 6379 |
+| SeaweedFS 4.57 (S3) | `infra/dev-windows/start-seaweedfs.ps1` (`weed.exe` in `.local\seaweedfs`) | 8333 |
+
+One-off setup:
 
 ```powershell
 winget install --id Oracle.MySQL --version 8.4.9 --exact
-# Memurai: download with winget, then install with msiexec (winget's own install fails with 1603)
+# Memurai: winget's own install fails with 1603, so download and run the MSI with msiexec
 winget download --id Memurai.MemuraiDeveloper --version 4.1.2 --exact --download-directory .local\installers
-# one-off: write .local\mysql\my.ini (port 3307, datadir .local\mysql\data), then
+# SeaweedFS: windows_amd64.zip from github.com/seaweedfs/seaweedfs/releases/tag/4.57, unzip weed.exe into .local\seaweedfs
+# MySQL: write .local\mysql\my.ini (port 3307, datadir .local\mysql\data), then
 & 'C:\Program Files\MySQL\MySQL Server 8.4\bin\mysqld.exe' --defaults-file=.local\mysql\my.ini --initialize-insecure
-& 'C:\Program Files\MySQL\MySQL Server 8.4\bin\mysqld.exe' --defaults-file=.local\mysql\my.ini --console
 ```
 
-Then create the `heron` user with access to the `heron` and `heron_test` databases, and run
-`npx tsx --env-file=dev.env src/db/migrate.ts` and `src/db/seed.ts` from `apps/api`. Integration
-tests run with the `dev.env` settings plus `NODE_ENV=test DB_NAME=heron_test`.
+Create the `heron` user with access to the `heron` and `heron_test` databases, then from `apps/api`:
+
+```powershell
+npx tsx --env-file=dev.env src/scripts/setup.ts   # bucket + migrations
+npx tsx --env-file=dev.env src/db/seed.ts
+```
+
+Day to day, start MySQL and SeaweedFS with the two scripts, then `npm run dev -w @heron/api`,
+`npm run dev:worker -w @heron/api` (reads uploaded forms) and `npm run dev -w @heron/web`.
+Integration tests run with the `dev.env` settings plus `NODE_ENV=test DB_NAME=heron_test`.
+`npm run fixtures -w @heron/api` writes the 15 test return forms to `apps/api/test/fixtures/pdfs/`
+for uploading by hand.
 
 ## Notes
 
@@ -140,3 +155,10 @@ return-form reader copes with.
 - **Object storage:** the brief suggests MinIO or LocalStack. MinIO no longer publishes
   public Docker images and LocalStack's current image needs an auth token, so the stack uses
   SeaweedFS, which is S3-compatible. The code talks to it only through the AWS SDK.
+- **Return-form reader:** runs locally in the worker (pdfjs, no external services). It reads
+  labelled fields, several date and money formats, and item tables with right-aligned numbers,
+  extra columns and page breaks; each value gets a confidence score and cross-checks
+  (items vs total) raise or lower it. Full list of what it copes with and what it doesn't:
+  [docs/phases/phase-2-returns-extraction.md](docs/phases/phase-2-returns-extraction.md).
+- **PDF preview:** streamed through the API rather than a presigned S3 link, so the browser
+  never needs to reach the storage service and the same access checks apply.

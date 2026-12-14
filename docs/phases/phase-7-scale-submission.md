@@ -21,6 +21,7 @@
 - [ ] Cross-tenant test sweep
 - [ ] README + Notes
 - [ ] Fresh-clone test on Ubuntu 24.04 + Docker only
+- [ ] Deferred Docker checks for Phases 0–6: `docker compose up` boots cleanly and `docker compose run --rm test` passes (development used native MySQL/Memurai/SeaweedFS)
 - [ ] Optional extras (record which ones in PHASE_STATUS)
 - [ ] Include AI session prompts/transcripts (optional)
 

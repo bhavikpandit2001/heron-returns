@@ -13,6 +13,9 @@ import { authRouter, SESSION_COOKIE } from './modules/auth/auth.routes.js';
 import { customersRouter } from './modules/customers/customers.routes.js';
 import { healthRouter, type ReadinessChecks } from './modules/health/health.js';
 import { productsRouter } from './modules/products/products.routes.js';
+import type { ExtractionQueue } from './modules/returns/extractionQueue.js';
+import { returnsRouter } from './modules/returns/returns.routes.js';
+import type { DocumentStorage } from './modules/returns/storage.js';
 import { usersRouter } from './modules/users/users.routes.js';
 
 export interface AppOptions {
@@ -24,6 +27,8 @@ export interface AppOptions {
   addressKey: Buffer;
   loginLimiter: RateLimiterAbstract;
   readinessChecks: ReadinessChecks;
+  storage: DocumentStorage;
+  extractionQueue: ExtractionQueue;
   readinessTimeoutMs?: number;
   trustProxy?: number;
   isShuttingDown?: () => boolean;
@@ -98,6 +103,10 @@ export function createApp(opts: AppOptions): Express {
   signedIn.use('/users', usersRouter({ db: opts.db }));
   signedIn.use('/customers', customersRouter({ db: opts.db, addressKey: opts.addressKey }));
   signedIn.use('/products', productsRouter({ db: opts.db }));
+  signedIn.use(
+    '/returns',
+    returnsRouter({ db: opts.db, storage: opts.storage, queue: opts.extractionQueue }),
+  );
   api.use(signedIn);
 
   app.use('/api', api);

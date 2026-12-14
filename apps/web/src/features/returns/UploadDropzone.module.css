@@ -1,0 +1,18 @@
+.zone {
+  border-style: dashed;
+  border-width: 2px;
+  cursor: pointer;
+  background: var(--mantine-color-white);
+  transition:
+    background 120ms,
+    border-color 120ms;
+}
+.zone:hover,
+.zone:focus-visible,
+.zone[data-dragging] {
+  border-color: var(--mantine-color-heron-6);
+  background: var(--mantine-color-heron-0);
+}
+.icon {
+  font-size: 28px;
+}
