@@ -1,0 +1,109 @@
+import { randomUUID } from 'node:crypto';
+import express, { type Express } from 'express';
+import session from 'express-session';
+import helmet from 'helmet';
+import type { Knex } from 'knex';
+import { pinoHttp } from 'pino-http';
+import type { RateLimiterAbstract } from 'rate-limiter-flexible';
+import { requireCsrfHeader } from './core/auth/csrf.js';
+import { requireAuth } from './core/auth/middleware.js';
+import { errorHandler, notFoundHandler } from './core/errors.js';
+import { INSTANCE_ID, logger } from './core/logger.js';
+import { authRouter, SESSION_COOKIE } from './modules/auth/auth.routes.js';
+import { customersRouter } from './modules/customers/customers.routes.js';
+import { healthRouter, type ReadinessChecks } from './modules/health/health.js';
+import { productsRouter } from './modules/products/products.routes.js';
+import { usersRouter } from './modules/users/users.routes.js';
+
+export interface AppOptions {
+  db: Knex;
+  sessionStore: session.Store;
+  sessionSecret: string;
+  sessionTtlMs: number;
+  cookieSecure: boolean;
+  addressKey: Buffer;
+  loginLimiter: RateLimiterAbstract;
+  readinessChecks: ReadinessChecks;
+  readinessTimeoutMs?: number;
+  trustProxy?: number;
+  isShuttingDown?: () => boolean;
+}
+
+export function createApp(opts: AppOptions): Express {
+  const app = express();
+
+  app.disable('x-powered-by');
+  app.set('trust proxy', opts.trustProxy ?? 1);
+  app.use(helmet());
+
+  // Tells which API container answered: proves the load balancer spreads requests.
+  app.use((_req, res, next) => {
+    res.set('X-Instance', INSTANCE_ID);
+    next();
+  });
+
+  app.use(
+    pinoHttp({
+      logger,
+      genReqId: (req, res) => {
+        const incoming = req.headers['x-request-id'];
+        const id = typeof incoming === 'string' && incoming.length <= 100 ? incoming : randomUUID();
+        res.setHeader('X-Request-Id', id);
+        return id;
+      },
+      // Health probes run every few seconds; keep them out of the logs.
+      autoLogging: { ignore: (req) => req.url === '/healthz' || req.url === '/readyz' },
+    }),
+  );
+
+  app.use(
+    healthRouter({
+      checks: opts.readinessChecks,
+      timeoutMs: opts.readinessTimeoutMs ?? 2000,
+      isShuttingDown: opts.isShuttingDown ?? (() => false),
+    }),
+  );
+
+  const api = express.Router();
+  api.use(express.json({ limit: '1mb' }));
+  api.use(
+    session({
+      name: SESSION_COOKIE,
+      store: opts.sessionStore,
+      secret: opts.sessionSecret,
+      resave: false,
+      saveUninitialized: false,
+      // Each request pushes the expiry forward: an idle timeout, not a fixed one.
+      rolling: true,
+      proxy: true,
+      cookie: {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: opts.cookieSecure,
+        maxAge: opts.sessionTtlMs,
+        path: '/',
+      },
+    }),
+  );
+  api.use(requireCsrfHeader);
+
+  api.get('/', (_req, res) => {
+    res.json({ name: 'Heron Returns API', instance: INSTANCE_ID });
+  });
+  api.use('/auth', authRouter({ db: opts.db, loginLimiter: opts.loginLimiter }));
+
+  // Everything below needs a signed-in user.
+  const signedIn = express.Router();
+  signedIn.use(requireAuth(opts.db));
+  signedIn.use('/users', usersRouter({ db: opts.db }));
+  signedIn.use('/customers', customersRouter({ db: opts.db, addressKey: opts.addressKey }));
+  signedIn.use('/products', productsRouter({ db: opts.db }));
+  api.use(signedIn);
+
+  app.use('/api', api);
+
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+
+  return app;
+}

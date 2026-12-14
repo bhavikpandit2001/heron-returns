@@ -1,0 +1,44 @@
+{
+  "name": "@heron/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "tsx watch --env-file=dev.env src/server.ts",
+    "dev:worker": "tsx watch --env-file=dev.env src/worker.ts",
+    "start": "node dist/server.js",
+    "start:worker": "node dist/worker.js",
+    "migrate": "node dist/db/migrate.js latest",
+    "migrate:rollback": "node dist/db/migrate.js rollback",
+    "seed": "node dist/db/seed.js",
+    "test": "vitest run",
+    "setup": "node dist/scripts/setup.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1189.0",
+    "@heron/shared": "*",
+    "bullmq": "^5.81.6",
+    "express": "^5.3.0",
+    "express-session": "^1.19.0",
+    "helmet": "^8.3.1",
+    "ioredis": "^5.11.1",
+    "knex": "^3.3.0",
+    "mysql2": "^3.26.6",
+    "pino": "^9.14.0",
+    "pino-http": "^10.5.0",
+    "rate-limiter-flexible": "^11.7.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/express-session": "^1.19.0",
+    "@types/node": "^22.20.8",
+    "@types/supertest": "^6.0.3",
+    "supertest": "^7.3.2",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,53 @@
+import { MantineProvider } from '@mantine/core';
+import { Notifications } from '@mantine/notifications';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AppLayout } from '../components/AppLayout';
+import { RequireAuth, RequirePermission } from '../components/guards';
+import { NotFound } from '../components/NoAccess';
+import { LoginPage } from '../features/auth/LoginPage';
+import { CustomersPage } from '../features/customers/CustomersPage';
+import { ProductDetailPage } from '../features/products/ProductDetailPage';
+import { ProductsPage } from '../features/products/ProductsPage';
+import { ReturnsPage } from '../features/returns/ReturnsPage';
+import { StatusPage } from '../features/status/StatusPage';
+import { UsersPage } from '../features/users/UsersPage';
+import { theme } from './theme';
+
+export function App() {
+  return (
+    <MantineProvider theme={theme}>
+      <Notifications position="top-right" />
+      <BrowserRouter>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/status" element={<StatusPage />} />
+          <Route element={<RequireAuth />}>
+            <Route element={<AppLayout />}>
+              <Route index element={<Navigate to="/returns" replace />} />
+              <Route path="/returns" element={<ReturnsPage />} />
+              <Route
+                path="/customers"
+                element={
+                  <RequirePermission permission="customers:manage">
+                    <CustomersPage />
+                  </RequirePermission>
+                }
+              />
+              <Route path="/products" element={<ProductsPage />} />
+              <Route path="/products/:id" element={<ProductDetailPage />} />
+              <Route
+                path="/users"
+                element={
+                  <RequirePermission permission="users:manage">
+                    <UsersPage />
+                  </RequirePermission>
+                }
+              />
+              <Route path="*" element={<NotFound />} />
+            </Route>
+          </Route>
+        </Routes>
+      </BrowserRouter>
+    </MantineProvider>
+  );
+}

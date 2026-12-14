@@ -1,0 +1,23 @@
+# Heron Returns — working rules for Claude
+
+## Read first
+- Scope: `docs/MASTER_SCOPE.md` · Build order: `docs/ROADMAP.md` · Progress: `docs/PHASE_STATUS.md`
+- Current phase details: `docs/phases/phase-N-*.md`
+- UI reference: `docs/ui/heron-returns-ui.html` (static mockup of every screen, with a role switcher)
+- Original brief: `../README.md`
+
+## Stack (decided — don't swap without asking)
+Monorepo (npm workspaces) · Express + TypeScript · MySQL 8 with **Knex + Knex migrations** · Redis · BullMQ · Socket.IO · React + Vite + **Redux Toolkit / RTK Query** · Mantine · Zod · Vitest.
+
+## Phase workflow
+1. Before starting a phase, set its row in `docs/PHASE_STATUS.md` to 🟨 In progress with the start date.
+2. Tick tasks `- [x]` in the phase file as they are completed.
+3. A phase is ✅ Done **only** when its acceptance tests pass inside Docker (`docker compose run --rm test`) and `docker compose up` still boots cleanly.
+4. On completion update `docs/PHASE_STATUS.md`: status, completed date, test summary (passed/failed counts), notes, overall progress count, and add a Change log entry (newest first).
+5. Record deviations from scope and anything left out in the phase's notes — they feed the README **Notes** section.
+
+## Non-negotiables
+- Every tenant query is scoped by `req.user.orgId` / API key org (never from request input); cross-org → 404.
+- Permissions come from `packages/shared/src/permissions.ts`; the backend enforces, the UI only hides.
+- Host has only Docker: every command in the README must be `docker compose ...`.
+- All config via env vars; S3 via AWS SDK.

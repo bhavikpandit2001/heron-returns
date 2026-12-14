@@ -1,0 +1,59 @@
+/* Colours follow the UI mockup in docs/ui. */
+.navbar {
+  background: #14323a;
+  color: #cfe3e5;
+  border-right: 0;
+}
+.brand {
+  color: #fff;
+  font-weight: 700;
+  font-size: 16px;
+}
+.logo {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background: #3fb0ac;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+}
+.group {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #7fa3a8;
+  padding: 12px 10px 4px;
+}
+.link {
+  color: #cfe3e5;
+  border-radius: 6px;
+}
+.link:hover {
+  background: #1d434c;
+}
+.link[data-active] {
+  background: #235560;
+  color: #fff;
+}
+.footer {
+  margin-top: auto;
+  font-size: 12px;
+  color: #7fa3a8;
+  padding: 8px 10px;
+}
+.header {
+  border-bottom: 1px solid #e3e6ea;
+}
+.main {
+  background: #f6f7f9;
+  min-height: 100vh;
+}
+.signOut {
+  font-size: 13px;
+  color: var(--mantine-color-dimmed);
+  padding: 4px 8px;
+}
+.signOut:hover {
+  color: var(--mantine-color-text);
+}

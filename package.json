@@ -1,0 +1,28 @@
+{
+  "name": "heron-returns",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "npm run build -w @heron/shared && npm run build -w @heron/api && npm run build -w @heron/web",
+    "typecheck": "npm run build -w @heron/shared && npm run typecheck --workspaces --if-present",
+    "test": "npm run build -w @heron/shared && npm run test --workspaces --if-present",
+    "lint": "eslint .",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.3",
+    "typescript-eslint": "^8.75.0"
+  }
+}
