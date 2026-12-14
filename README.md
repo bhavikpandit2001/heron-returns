@@ -24,6 +24,7 @@ The first build takes a few minutes. When it finishes:
 | App (through the load balancer) | http://localhost:8080 |
 | API liveness / readiness | http://localhost:8080/healthz · http://localhost:8080/readyz |
 | Mailpit (caught emails) | http://localhost:8025 |
+| Public API documentation (Swagger UI) | http://localhost:8080/api/docs |
 
 `docker compose ps` should show `lb`, `api1`, `api2`, `worker`, `web`, `mysql`, `redis`, `s3`
 and `mailpit` running, and `setup` exited with code 0 (it creates the storage bucket and runs
@@ -104,6 +105,37 @@ provides defaults for everything, so no `.env` file is needed; see [`.env.exampl
 to override ports or credentials. Storage uses the AWS SDK: on AWS, leave `S3_ENDPOINT` empty
 and use the task role.
 
+## Public API and webhooks
+
+Partner systems use the API under `/api/v1`, described in OpenAPI 3.1 at
+`/api/v1/openapi.json` and browsable at <http://localhost:8080/api/docs>.
+
+1. Sign in as `admin@northwind.test`, open **API keys** and create a key. It's shown once.
+2. Call the API with it:
+
+   ```bash
+   curl -H "Authorization: Bearer hr_live_..." "http://localhost:8080/api/v1/returns?limit=5"
+   ```
+
+- **Access:** a key is either read-only or read and write, and only sees its own organisation.
+  Revoked keys get 401; a write with a read-only key gets 403.
+- **Rate limit:** 120 requests a minute per key by default (10–1000, set per key). Every
+  answer carries `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`; past
+  the limit the API answers 429 with `Retry-After`. The count is kept in Redis, so it holds
+  across both API containers.
+- **Paging:** `GET /returns` returns `next_cursor`; pass it back as `cursor` until it's null.
+  `changed_since` returns only returns changed at or after a time.
+- **Creating returns** is idempotent on `external_ref`: sending the same one again returns
+  the existing return with 200.
+
+**Webhooks** (Admin → Webhooks): `return.status_changed`, `return.refunded` and
+`stock.changed`, posted as JSON `{id, type, created_at, data}`. Each request carries
+`X-Heron-Event`, `X-Heron-Delivery-Id`, `X-Heron-Timestamp` and
+`X-Heron-Signature: sha256=<hex>`, the HMAC-SHA256 of `"<timestamp>.<raw body>"` with the
+webhook's secret. A delivery that doesn't get a 2xx within 10 s is retried after 1 min,
+5 min, 30 min, 2 h and 6 h; the delivery log shows each one and can send it again.
+`npm run webhook-receiver -w @heron/api` runs a small receiver that checks signatures.
+
 ## Local development (optional, needs Node 24)
 
 ```bash
@@ -144,7 +176,10 @@ npx tsx --env-file=dev.env src/db/seed.ts
 ```
 
 Day to day, start MySQL and SeaweedFS with the two scripts, then `npm run dev -w @heron/api`,
-`npm run dev:worker -w @heron/api` (reads uploaded forms) and `npm run dev -w @heron/web`.
+`npm run dev:worker -w @heron/api` (reads uploaded forms, sends webhooks and emails) and
+`npm run dev -w @heron/web`. For emails, run Mailpit (`mailpit-windows-amd64.zip` from
+github.com/axllent/mailpit/releases, unzipped into `.local\mailpit`): `.local\mailpit\mailpit.exe`
+listens for SMTP on 1025 and shows the inbox on <http://localhost:8025>.
 Integration tests run with the `dev.env` settings plus `NODE_ENV=test DB_NAME=heron_test`.
 `npm run db:reset -w @heron/api` rebuilds the database with fresh demo data.
 `npm run fixtures -w @heron/api` writes the 15 test return forms to `apps/api/test/fixtures/pdfs/`
@@ -179,3 +214,15 @@ return-form reader copes with.
   change commits and carry ids, not data: browsers refetch, so the same access rules apply.
   An open return with unsaved edits is never refreshed under the user: a banner offers to
   reload instead. Details: [docs/phases/phase-4-list-realtime.md](docs/phases/phase-4-list-realtime.md).
+- **Public API:** JSON is snake_case, as partner APIs usually are; the app's own API is
+  camelCase. The rate limit is a fixed one-minute window per key rather than a sliding one.
+  An API key acts with Admin visibility within its organisation.
+- **Webhooks:** written to an outbox in the same transaction as the change, so a rolled-back
+  change sends nothing and a committed one is never lost; a sweeper re-queues deliveries
+  whose job went missing. The signature covers a timestamp as well as the body so old
+  deliveries can't be replayed. Secrets are stored encrypted, because they're needed to sign.
+  Calls to private and local addresses are refused unless `WEBHOOK_ALLOW_PRIVATE_URLS=true`
+  (on in the Compose file so a local receiver works; turn it off in production). The address
+  is checked when sending, so a DNS-rebinding race isn't fully closed.
+- **Emails** are queued after the change commits rather than through the outbox: if Redis is
+  down at that moment the email is lost (and logged). Nobody is emailed about their own action.

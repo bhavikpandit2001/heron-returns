@@ -4,6 +4,8 @@ import { afterCommit, stockChanged } from '../realtime/notify.js';
 import type { Actor } from '../../core/auth/types.js';
 import { HttpError, notFound } from '../../core/errors.js';
 import { recordAudit } from '../audit/audit.js';
+import { emailOutOfStock } from '../notifications/emails.js';
+import { recordWebhookEvent } from '../webhooks/outbox.js';
 
 export interface MovementInput {
   orgId: number;
@@ -58,7 +60,7 @@ export async function applyStockMovement(
 
   const product = await trx('products')
     .where({ id: input.productId, org_id: input.orgId })
-    .first('sku', 'stock');
+    .first('sku', 'name', 'stock');
   if (!product) throw notFound('Product not found');
   if (affected === 0) throw new InsufficientStockError(-input.quantity, product.stock, product.sku);
 
@@ -96,6 +98,22 @@ export async function applyStockMovement(
     },
   });
 
-  // Phase 5: emit stock.changed (webhooks, live updates) and email admins when stockAfter hits 0.
+  await recordWebhookEvent(trx, input.orgId, 'stock.changed', {
+    product_id: input.productId,
+    sku: product.sku,
+    stock: stockAfter,
+    change: input.quantity,
+    movement_type: input.type,
+    return_id: input.returnId ?? null,
+  });
+  if (stockAfter === 0 && input.quantity < 0) {
+    await emailOutOfStock(trx, {
+      orgId: input.orgId,
+      productId: input.productId,
+      sku: product.sku,
+      name: product.name,
+      actorUserId: input.actor.type === 'user' ? input.actor.userId : null,
+    });
+  }
   return { movementId: Number(movementId), stockBefore, stockAfter };
 }

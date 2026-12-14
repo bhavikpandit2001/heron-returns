@@ -11,11 +11,11 @@
 | 2 | [Returns & extraction](phases/phase-2-returns-extraction.md) | ✅ Done | 2026-12-14 | 2026-12-14 | Native: api 154/154 (83 extraction, 18 Phase 2 integration), web 7/7 | Upload → read → correct works in the browser. Docker run in Phase 7 |
 | 3 | [Workflow & rules](phases/phase-3-workflow-rules.md) | ✅ Done | 2026-12-14 | 2026-12-14 | Native: api 211/211 (35 date/rule unit, 21 Phase 3 integration), web 9/9 | Full lifecycle checked in the browser. Docker run in Phase 7 |
 | 4 | [List, realtime, concurrency](phases/phase-4-list-realtime.md) | ✅ Done | 2026-12-14 | 2026-12-14 | Native: api 229/229 (17 Phase 4 integration incl. two API instances over Redis), web 9/9 | Live updates and presence checked in the browser. 200k-row timing and Docker in Phase 7 |
-| 5 | [Integrations](phases/phase-5-integrations.md) | ⬜ Not started | — | — | — | |
+| 5 | [Integrations](phases/phase-5-integrations.md) | ✅ Done | 2026-12-14 | 2026-12-14 | Native: api 249/249 (20 Phase 5 integration), web 9/9 | API key, signed webhooks and every email checked by hand (Mailpit). Docker run in Phase 7 |
 | 6 | [Admin features](phases/phase-6-admin-features.md) | ⬜ Not started | — | — | — | |
 | 7 | [Scale & submission](phases/phase-7-scale-submission.md) | ⬜ Not started | — | — | — | |
 
-**Overall progress:** 5 / 8 phases done
+**Overall progress:** 6 / 8 phases done
 
 ---
 
@@ -27,6 +27,11 @@
 - Delivered: ...
 - Deviations / left out: ...
 -->
+
+### 2026-12-14 — Phase 5: Integrations → ✅ Done
+- Tests (native MySQL 8.4 + Memurai + SeaweedFS + Mailpit): api 249 passed, 0 failed; web 9 passed. Lint, typecheck, Prettier, builds clean; migration rolls back and reapplies.
+- Delivered: API keys (read or read/write, per-key limit, shown once, hashed, revoke, audit); public API `/api/v1` (list with state, changed-since and cursor; get; create from PDF, idempotent on external reference; refund; stock by SKU; shipments) with a per-key Redis rate limit, OpenAPI 3.1 and Swagger UI at `/api/docs`; webhooks through a transactional outbox with HMAC signatures, retries, a sweeper, a delivery log and "Send again"; emails to approvers, to the submitter on hold or rejection, and to all Admins when stock reaches zero; API keys and Webhooks pages; `webhook-receiver` script.
+- Deviations: snake_case public JSON; fixed one-minute rate-limit window; signature covers a timestamp; emails queued after commit rather than through the outbox; private webhook addresses allowed only with `WEBHOOK_ALLOW_PRIVATE_URLS`. See the phase file.
 
 ### 2026-12-14 — Phase 4: List, realtime, concurrency → ✅ Done
 - Tests (native MySQL 8.4 + Memurai + SeaweedFS): api 229 passed, 0 failed; web 9 passed. Lint, typecheck, Prettier, builds clean; index migration rolls back and reapplies.

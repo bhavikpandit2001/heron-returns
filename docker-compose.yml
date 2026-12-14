@@ -26,6 +26,11 @@ x-api-env: &api-env
   AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:-heron-secret}
   SMTP_HOST: mailpit
   SMTP_PORT: '1025'
+  # Links in emails point at the load balancer.
+  APP_URL: ${APP_URL:-http://localhost:8080}
+  # Local only: lets webhooks be tested against a receiver on this machine or network.
+  # Keep false in production so webhooks can't reach internal services.
+  WEBHOOK_ALLOW_PRIVATE_URLS: ${WEBHOOK_ALLOW_PRIVATE_URLS:-true}
   # Local defaults only. In production set real secrets: 32+ random characters for the
   # session secret, 32 random bytes (base64) for the address key.
   SESSION_SECRET: ${SESSION_SECRET:-local-dev-session-secret-change-me-0123456789}

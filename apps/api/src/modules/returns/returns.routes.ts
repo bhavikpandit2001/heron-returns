@@ -1,4 +1,3 @@
-import { randomBytes, createHash } from 'node:crypto';
 import {
   idParamSchema,
   MAX_UPLOAD_BYTES,
@@ -13,12 +12,12 @@ import multer from 'multer';
 import { authOf, requirePermission } from '../../core/auth/middleware.js';
 import { userActor } from '../../core/auth/types.js';
 import { conflict, HttpError, notFound } from '../../core/errors.js';
-import { logger } from '../../core/logger.js';
 import { paginate } from '../../core/pagination.js';
 import { scoped } from '../../core/tenancy.js';
 import { parse } from '../../core/validate.js';
 import { diff, recordAudit } from '../audit/audit.js';
 import { notifyReturnChanged } from '../realtime/notify.js';
+import { checkPdf, createReturnFromPdf } from './createReturn.js';
 import type { ExtractionQueue } from './extractionQueue.js';
 import {
   listReturnsQuery,
@@ -27,7 +26,7 @@ import {
   visibleReturns,
   type ReturnRow,
 } from './returns.repo.js';
-import { documentKey, type DocumentStorage } from './storage.js';
+import type { DocumentStorage } from './storage.js';
 
 /** Values can be corrected while the agent prepares the return, or fixes it after "on hold". */
 const EDITABLE_STATES: ReturnState[] = ['requested', 'on_hold'];
@@ -36,11 +35,6 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 5, parts: 6 },
 });
-
-/** "%PDF-" must appear in the first 1 KB (the PDF spec allows a little junk before it). */
-function isPdf(buf: Buffer): boolean {
-  return buf.subarray(0, 1024).includes('%PDF-');
-}
 
 /** Turns multer's errors into the API's 400s. */
 const uploadErrors: ErrorRequestHandler = (err, _req, _res, next) => {
@@ -117,57 +111,12 @@ export function returnsRouter(deps: {
     uploadErrors,
     async (req: Request, res: Response) => {
       const auth = authOf(req);
-      const file = req.file;
-      if (!file) throw new HttpError(400, 'FILE_REQUIRED', 'Choose a PDF file to upload.');
-      if (file.size === 0) throw new HttpError(400, 'FILE_EMPTY', 'The file is empty.');
-      if (!isPdf(file.buffer)) {
-        throw new HttpError(400, 'NOT_PDF', 'Only PDF files can be uploaded.');
-      }
-      const originalName =
-        file.originalname.replace(/[^\p{L}\p{N} ._()-]/gu, '_').slice(0, 255) || 'return.pdf';
-
-      const returnId = await db.transaction(async (trx) => {
-        const [id] = await trx('returns').insert({
-          org_id: auth.orgId,
-          state: 'requested',
-          processing_status: 'queued',
-          created_by_user_id: auth.userId,
-        });
-        const key = documentKey(auth.orgId, Number(id), randomBytes(12).toString('hex'));
-        // Stored before commit: if S3 fails, the return isn't created either.
-        await storage.put(key, file.buffer, 'application/pdf');
-        await trx('return_documents').insert({
-          org_id: auth.orgId,
-          return_id: id,
-          s3_key: key,
-          original_filename: originalName,
-          size_bytes: file.size,
-          sha256: createHash('sha256').update(file.buffer).digest('hex'),
-          uploaded_by_user_id: auth.userId,
-        });
-        await recordAudit(trx, {
-          orgId: auth.orgId,
-          actor: userActor(auth),
-          entityType: 'return',
-          entityId: Number(id),
-          action: 'created',
-          changes: { document: originalName, sizeBytes: file.size },
-        });
-        return Number(id);
-      });
-
-      try {
-        await queue.enqueue({ orgId: auth.orgId, returnId });
-      } catch (err) {
-        // The return exists; the agent can start reading again from the return page.
-        logger.error({ err, returnId }, 'Could not queue extraction');
-        await scoped(db, 'returns', auth.orgId).where({ id: returnId }).update({
-          processing_status: 'failed',
-          processing_error: "Couldn't start reading the form. Try again.",
-        });
-        await notifyReturnChanged(db, auth.orgId, returnId);
-      }
-      res.status(201).json(await loadReturn(db, auth.orgId, returnId, auth, now()));
+      const file = checkPdf(req.file);
+      const { id } = await createReturnFromPdf(
+        { db, storage, queue },
+        { orgId: auth.orgId, actor: userActor(auth), file },
+      );
+      res.status(201).json(await loadReturn(db, auth.orgId, id, auth, now()));
     },
   );
 

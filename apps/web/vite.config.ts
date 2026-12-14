@@ -12,7 +12,8 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/api': apiTarget,
+      // Trailing slash: the app's own /api-keys page must not go to the API.
+      '/api/': apiTarget,
       '/healthz': apiTarget,
       '/readyz': apiTarget,
       '/socket.io': { target: apiTarget, ws: true },

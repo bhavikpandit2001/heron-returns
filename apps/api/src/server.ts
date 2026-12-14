@@ -4,6 +4,7 @@ import { createApp } from './app.js';
 import { env } from './config/env.js';
 import { IoRedisSessionStore } from './core/auth/sessionStore.js';
 import { createDb } from './core/db.js';
+import { bullJobSink, setAppUrl, setJobSink } from './core/jobs.js';
 import { logger } from './core/logger.js';
 import { createRedis } from './core/redis.js';
 import { createS3 } from './core/s3.js';
@@ -21,6 +22,10 @@ const s3 = createS3(config);
 // BullMQ needs its own connection (blocking commands, no per-request retry limit).
 const queueConnection = createRedis(config.REDIS_URL, { forBullMq: true });
 const extractionQueue = bullExtractionQueue(queueConnection);
+// Webhook deliveries and emails, queued after the change commits.
+const jobs = bullJobSink(queueConnection);
+setJobSink(jobs);
+setAppUrl(config.APP_URL);
 
 const sessionTtlMs = config.SESSION_TTL_HOURS * 3600 * 1000;
 
@@ -40,6 +45,14 @@ const app = createApp({
     points: 10,
     duration: 15 * 60,
   }),
+  // Each API key's per-minute budget, shared by every API container.
+  apiKeyLimiter: (points) =>
+    new RateLimiterRedis({
+      storeClient: redis,
+      keyPrefix: `rl:apikey:${points}`,
+      points,
+      duration: 60,
+    }),
   readinessChecks: dependencyChecks({ db, redis, s3, bucket: config.S3_BUCKET }),
   storage: s3Storage(s3, config.S3_BUCKET),
   extractionQueue,
@@ -72,6 +85,7 @@ async function shutdown(signal: string) {
   void io.close();
   server.close(async () => {
     await extractionQueue.close().catch(() => undefined);
+    await jobs.close();
     await Promise.allSettled([
       db.destroy(),
       redis.quit(),

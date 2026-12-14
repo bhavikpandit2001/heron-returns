@@ -1,11 +1,19 @@
 import { Emitter } from '@socket.io/redis-emitter';
 import { Queue, UnrecoverableError, Worker } from 'bullmq';
+import nodemailer from 'nodemailer';
 import { env } from './config/env.js';
 import { createDb } from './core/db.js';
+import { bullJobSink, setAppUrl, setJobSink } from './core/jobs.js';
 import { logger } from './core/logger.js';
 import { createRedis } from './core/redis.js';
 import { createS3 } from './core/s3.js';
-import { EXTRACTION_ATTEMPTS, QUEUES, type ExtractionJob } from './jobs/queues.js';
+import {
+  EXTRACTION_ATTEMPTS,
+  QUEUES,
+  type EmailJob,
+  type ExtractionJob,
+  type WebhookJob,
+} from './jobs/queues.js';
 import {
   markFailed,
   markRetrying,
@@ -14,6 +22,7 @@ import {
 } from './modules/returns/extraction.service.js';
 import { setBroadcaster } from './modules/realtime/notify.js';
 import { s3Storage } from './modules/returns/storage.js';
+import { deliverWebhook, sweepDeliveries } from './modules/webhooks/delivery.js';
 
 const config = env();
 const connection = createRedis(config.REDIS_URL, { forBullMq: true });
@@ -23,6 +32,9 @@ const storage = s3Storage(s3, config.S3_BUCKET);
 // Live updates from the worker reach browsers through the API containers' Socket.IO adapter.
 const emitterConnection = createRedis(config.REDIS_URL);
 setBroadcaster(new Emitter(emitterConnection));
+const jobs = bullJobSink(connection);
+setJobSink(jobs);
+setAppUrl(config.APP_URL);
 
 // A heartbeat job proves the worker consumes jobs from Redis (shown on /readyz in later phases).
 const systemQueue = new Queue(QUEUES.system, { connection });
@@ -71,13 +83,57 @@ const extractionWorker = new Worker<ExtractionJob>(
   { connection, concurrency: 4 },
 );
 
-for (const w of [systemWorker, extractionWorker]) {
+/** Emails composed by the API (see notifications/emails.ts), sent over SMTP with retries. */
+const mailer = nodemailer.createTransport({
+  host: config.SMTP_HOST,
+  port: config.SMTP_PORT,
+  secure: false,
+  // Mailpit locally; a real relay (e.g. SES SMTP) needs TLS and credentials in production.
+  ignoreTLS: config.NODE_ENV !== 'production',
+});
+const emailWorker = new Worker<EmailJob>(
+  QUEUES.email,
+  async (job) => {
+    await mailer.sendMail({
+      from: config.MAIL_FROM,
+      to: job.data.to,
+      subject: job.data.subject,
+      text: job.data.text,
+      html: job.data.html,
+    });
+  },
+  { connection, concurrency: 5 },
+);
+
+/** Webhook deliveries: one attempt per job; retries are scheduled by deliverWebhook. */
+const deliveryOptions = {
+  db,
+  encryptionKey: config.ADDRESS_ENCRYPTION_KEY,
+  allowPrivateUrls: config.WEBHOOK_ALLOW_PRIVATE_URLS,
+  schedule: (job: WebhookJob, delayMs: number) => jobs.deliverWebhook(job, delayMs),
+};
+const webhookWorker = new Worker<WebhookJob>(
+  QUEUES.webhooks,
+  async (job) => {
+    if (job.name === 'sweep') {
+      return { queued: await sweepDeliveries(db, deliveryOptions.schedule) };
+    }
+    return deliverWebhook(job.data, deliveryOptions);
+  },
+  { connection, concurrency: 10 },
+);
+const webhookQueue = new Queue(QUEUES.webhooks, { connection });
+
+for (const w of [systemWorker, extractionWorker, emailWorker, webhookWorker]) {
   w.on('failed', (job, err) =>
     logger.warn({ queue: w.name, jobId: job?.id, err: err.message }, 'Job failed'),
   );
 }
 extractionWorker.on('completed', (job) =>
   logger.info({ returnId: job.data.returnId }, 'Return form read'),
+);
+emailWorker.on('completed', (job) =>
+  logger.info({ to: job.data.to.length, subject: job.data.subject }, 'Email sent'),
 );
 systemWorker.on('ready', () => logger.info('Worker ready'));
 
@@ -87,12 +143,25 @@ await systemQueue.upsertJobScheduler(
   { name: 'heartbeat', opts: { removeOnComplete: 10, removeOnFail: 50 } },
 );
 
+// Picks up deliveries whose job was lost (Redis restarted, or the API couldn't queue it).
+await webhookQueue.upsertJobScheduler(
+  'sweep',
+  { every: 60_000 },
+  { name: 'sweep', opts: { removeOnComplete: 10, removeOnFail: 50 } },
+);
+
 async function shutdown(signal: string) {
   logger.info({ signal }, 'Worker shutting down');
   const force = setTimeout(() => process.exit(1), 15_000).unref();
   // Let running jobs finish before closing connections.
-  await Promise.allSettled([systemWorker.close(), extractionWorker.close()]);
-  await systemQueue.close();
+  await Promise.allSettled([
+    systemWorker.close(),
+    extractionWorker.close(),
+    emailWorker.close(),
+    webhookWorker.close(),
+  ]);
+  await Promise.allSettled([systemQueue.close(), webhookQueue.close(), jobs.close()]);
+  mailer.close();
   await Promise.allSettled([connection.quit(), emitterConnection.quit(), db.destroy()]);
   s3.destroy();
   clearTimeout(force);

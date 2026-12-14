@@ -3,7 +3,15 @@ import type { Actor } from '../../core/auth/types.js';
 import { afterCommit, notifyReturnChanged, productChanged } from '../realtime/notify.js';
 
 export type AuditEntity =
-  'user' | 'customer' | 'product' | 'stock_movement' | 'organisation' | 'return' | 'approval_rule';
+  | 'user'
+  | 'customer'
+  | 'product'
+  | 'stock_movement'
+  | 'organisation'
+  | 'return'
+  | 'approval_rule'
+  | 'api_key'
+  | 'webhook';
 
 export type Changes = Record<string, { from: unknown; to: unknown }>;
 

@@ -1,17 +1,33 @@
 import type { ReturnState } from '@heron/shared';
 import type { Knex } from 'knex';
-import { userActor, type AuthContext } from '../../core/auth/types.js';
+import type { Actor, AuthContext } from '../../core/auth/types.js';
 import { refundDueDate, returnWindow } from '../../core/dates.js';
 import { conflict, forbidden, HttpError, notFound } from '../../core/errors.js';
 import { scoped } from '../../core/tenancy.js';
 import { recordAudit } from '../audit/audit.js';
+import { emailApprovers, emailSubmitter } from '../notifications/emails.js';
 import { applyStockMovement } from '../products/stock.service.js';
+import { recordWebhookEvent } from '../webhooks/outbox.js';
 import { visibleReturns } from '../returns/returns.repo.js';
 import { loadRules, ruleSnapshot } from './rules.repo.js';
 import { decide } from './rulesEngine.js';
 
-/** Who acts: the signed-in user (and, from Phase 5, an API key). */
-export type WorkflowActor = Pick<AuthContext, 'userId' | 'orgId' | 'role'>;
+/**
+ * Who acts: a signed-in user, or an API key (`apiKeyId` set). A key acts with Admin
+ * visibility; it can only reach the steps the public API offers (refund).
+ */
+export type WorkflowActor = Pick<AuthContext, 'userId' | 'orgId' | 'role'> & { apiKeyId?: number };
+
+export const apiKeyWorkflowActor = (key: { apiKeyId: number; orgId: number }): WorkflowActor => ({
+  orgId: key.orgId,
+  role: 'admin',
+  userId: 0,
+  apiKeyId: key.apiKeyId,
+});
+
+export const actorOf = (a: WorkflowActor): Actor =>
+  a.apiKeyId ? { type: 'api_key', apiKeyId: a.apiKeyId } : { type: 'user', userId: a.userId };
+const actorUserId = (a: WorkflowActor) => (a.apiKeyId ? null : a.userId);
 
 const STATE_WORDS: Record<ReturnState, string> = {
   requested: 'requested',
@@ -51,6 +67,9 @@ interface LockedReturn {
   submission_round: number;
   submitted_by_user_id: number | null;
   approvals_required: number | null;
+  order_number: string | null;
+  external_ref: string | null;
+  currency: string | null;
 }
 
 export type ApproverDecision = 'approve' | 'hold' | 'reject';
@@ -109,7 +128,7 @@ export function workflowService(db: Knex, now: () => Date = () => new Date()) {
       });
     await recordAudit(trx, {
       orgId: actor.orgId,
-      actor: userActor(actor as AuthContext),
+      actor: actorOf(actor),
       entityType: 'return',
       entityId: row.id,
       action,
@@ -118,7 +137,28 @@ export function workflowService(db: Knex, now: () => Date = () => new Date()) {
         ...details,
       },
     });
-    // Phase 5: emit return.status_changed / return.refunded and send the emails.
+    if (to !== row.state) {
+      const ret = {
+        return_id: row.id,
+        external_ref: row.external_ref,
+        order_number: row.order_number,
+      };
+      await recordWebhookEvent(trx, actor.orgId, 'return.status_changed', {
+        ...ret,
+        from: row.state,
+        to,
+        changed_at: now().toISOString(),
+      });
+      if (to === 'refunded') {
+        await recordWebhookEvent(trx, actor.orgId, 'return.refunded', {
+          ...ret,
+          refund_reference: patch.refund_reference,
+          refunded_at: now().toISOString(),
+          total_minor: row.total_minor === null ? null : Number(row.total_minor),
+          currency: row.currency,
+        });
+      }
+    }
   }
 
   /** Checks the return is complete and in its window, then lets the rules decide. */
@@ -256,6 +296,15 @@ export function workflowService(db: Knex, now: () => Date = () => new Date()) {
         },
         { ...details, approvers: userIds.length, approvalsRequired: outcome.approvalsRequired },
       );
+      await emailApprovers(trx, {
+        orgId: actor.orgId,
+        returnId: id,
+        userIds,
+        actorUserId: actorUserId(actor),
+        ruleName: rule.name,
+        approvalsRequired: outcome.approvalsRequired,
+        priority: outcome.priority,
+      });
     });
   }
 
@@ -306,6 +355,14 @@ export function workflowService(db: Knex, now: () => Date = () => new Date()) {
           { hold_comment: comment },
           { comment },
         );
+        await emailSubmitter(trx, {
+          orgId: actor.orgId,
+          returnId: id,
+          submitterId: row.submitted_by_user_id,
+          actorUserId: actorUserId(actor),
+          outcome: 'on_hold',
+          text: comment ?? '',
+        });
       } else if (decision === 'reject') {
         await transition(
           trx,
@@ -316,6 +373,14 @@ export function workflowService(db: Knex, now: () => Date = () => new Date()) {
           { rejection_reason: comment },
           { reason: comment },
         );
+        await emailSubmitter(trx, {
+          orgId: actor.orgId,
+          returnId: id,
+          submitterId: row.submitted_by_user_id,
+          actorUserId: actorUserId(actor),
+          outcome: 'rejected',
+          text: comment ?? '',
+        });
       } else {
         const [agg] = await scoped(trx, 'return_approvals', actor.orgId)
           .where({ return_id: id, round: row.submission_round, decision: 'approve' })
@@ -375,10 +440,12 @@ export function workflowService(db: Knex, now: () => Date = () => new Date()) {
           `This return needs ${needed} more approval${needed === 1 ? '' : 's'}, each from a different person who hasn't decided yet. Choose at least ${needed}.`,
         );
       }
-      const before = await scoped(trx, 'return_approvers', actor.orgId)
+      const beforeRows = await scoped(trx, 'return_approvers', actor.orgId)
         .where('return_approvers.return_id', id)
         .join('users', 'users.id', 'return_approvers.user_id')
-        .pluck('users.name');
+        .select('users.id', 'users.name');
+      const before = beforeRows.map((u) => u.name as string);
+      const beforeIds = new Set(beforeRows.map((u) => Number(u.id)));
       await scoped(trx, 'return_approvers', actor.orgId).where({ return_id: id }).delete();
       await trx('return_approvers').insert(
         wanted.map((userId) => ({ org_id: actor.orgId, return_id: id, user_id: userId })),
@@ -392,6 +459,19 @@ export function workflowService(db: Knex, now: () => Date = () => new Date()) {
         {},
         { approvers: { from: before, to: users.map((u) => u.name) } },
       );
+      const rule = await trx('returns').where({ id }).first('decided_rule', 'priority');
+      const snapshot =
+        typeof rule?.decided_rule === 'string' ? JSON.parse(rule.decided_rule) : rule?.decided_rule;
+      await emailApprovers(trx, {
+        orgId: actor.orgId,
+        returnId: id,
+        userIds: wanted.filter((u) => !beforeIds.has(u)),
+        actorUserId: actorUserId(actor),
+        ruleName: snapshot?.name ?? 'approval rule',
+        approvalsRequired: row.approvals_required ?? 1,
+        priority: rule?.priority ?? 'normal',
+        reassigned: true,
+      });
     });
   }
 
@@ -474,7 +554,7 @@ export function workflowService(db: Knex, now: () => Date = () => new Date()) {
             quantity: resellable,
             reason: `Return #${id} inspected`,
             returnId: id,
-            actor: userActor(actor as AuthContext),
+            actor: actorOf(actor),
           });
         }
         summary.push({ sku: item.sku ?? item.item_sku, quantity: item.quantity, resellable });

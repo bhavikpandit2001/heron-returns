@@ -24,14 +24,14 @@
 - Web: API keys page (create/copy-once/revoke), webhooks page (add/edit/test), link to API docs
 
 ## Tasks
-- [ ] API key module + hashing + audit
-- [ ] Key auth middleware + scope checks
-- [ ] Rate limiter + tests (429)
-- [ ] Public routes reusing services (no duplicated business logic)
-- [ ] OpenAPI registry + Swagger UI
-- [ ] Outbox table + dispatcher + webhook worker + signature
-- [ ] Email templates + jobs
-- [ ] Web pages
+- [x] API key module + hashing + audit
+- [x] Key auth middleware + scope checks
+- [x] Rate limiter + tests (429)
+- [x] Public routes reusing services (no duplicated business logic)
+- [x] OpenAPI registry + Swagger UI
+- [x] Outbox table + dispatcher + webhook worker + signature
+- [x] Email templates + jobs
+- [x] Web pages
 
 ## Acceptance / tests
 - Read-only key POST → 403; revoked key → 401
@@ -44,3 +44,15 @@
 
 ## Deliverables
 Documented public API, webhooks, emails.
+
+## Notes (deviations and decisions)
+- **Key format** `hr_live_<8-char prefix>_<43-char secret>`; only a SHA-256 of the whole key is stored and the prefix finds the row. The key is shown once. Revoking is a soft delete so the history keeps the key's name. An API key acts with Admin visibility inside its own organisation; the read/read_write scope decides what it may change.
+- **Rate limit:** fixed one-minute window per key in Redis (rate-limiter-flexible), shared by both API containers. Default 120 requests a minute, settable per key from 10 to 1000. `X-RateLimit-Limit/Remaining/Reset` on every answer, 429 with `Retry-After` past it. A fixed window rather than a sliding one: simpler and good enough at this scale (a burst of up to 2× across a window edge is possible).
+- **Public JSON is snake_case** (`external_ref`, `total_minor`), as partner APIs usually are; the app's own API stays camelCase. Money is in minor units with a currency.
+- **Cursor:** opaque base64url of `[updated_at, id]`, ordered by `updated_at` then `id`, so a sync job that saves `next_cursor` (or the last `updated_at` as `changed_since`) never misses or repeats a row.
+- **Creating a return** is idempotent on `external_ref` per organisation: 201 the first time, 200 with the same return after. The return shows `API key "<name>"` as its creator.
+- **Webhooks:** a transactional outbox (`webhook_events` + `webhook_deliveries` written in the same transaction as the change), queued after commit; a sweeper every minute re-queues anything whose job was lost. The signature covers `"<timestamp>.<body>"` (`X-Heron-Timestamp`), not the body alone, so a captured delivery can't be replayed later. 6 attempts: now, then after 1 min, 5 min, 30 min, 2 h and 6 h. Redirects aren't followed. Secrets are stored encrypted (AES-GCM, the same key as addresses) because they must be read to sign.
+- **Private addresses:** deliveries to loopback, private and link-local addresses are refused unless `WEBHOOK_ALLOW_PRIVATE_URLS=true` (on in development and in the Compose file so a local receiver can be used; turn it off in production). The check is made on the resolved address at send time; a DNS-rebinding race between the check and the connection is not closed.
+- **Extra event `ping`:** sent only by the "Send test" button, to the one webhook.
+- **Delivery log and "Send again"** (an optional extra in the brief) are included.
+- **Emails** are composed in the API and queued to the worker after the change commits (not through the webhook outbox): if Redis is down at that moment the email is lost and logged. Nobody is emailed about their own action. On reassignment only the newly added approvers are emailed. Links use `APP_URL`.

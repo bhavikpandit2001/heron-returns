@@ -12,13 +12,20 @@ import { INSTANCE_ID, logger } from './core/logger.js';
 import { authRouter, SESSION_COOKIE } from './modules/auth/auth.routes.js';
 import { customersRouter } from './modules/customers/customers.routes.js';
 import { healthRouter, type ReadinessChecks } from './modules/health/health.js';
+import { apiKeysRouter } from './modules/apiKeys/apiKeys.routes.js';
 import { productsRouter } from './modules/products/products.routes.js';
+import type { LimiterFactory } from './modules/publicApi/apiKeyAuth.js';
+import { openApiDocument } from './modules/publicApi/openapi.js';
+import { publicApiRouter } from './modules/publicApi/publicApi.routes.js';
 import type { ExtractionQueue } from './modules/returns/extractionQueue.js';
 import { returnsRouter } from './modules/returns/returns.routes.js';
 import type { DocumentStorage } from './modules/returns/storage.js';
 import { usersRouter } from './modules/users/users.routes.js';
 import { rulesRouter } from './modules/workflow/rules.routes.js';
+import { webhooksRouter } from './modules/webhooks/webhooks.routes.js';
 import { workflowRouter } from './modules/workflow/workflow.routes.js';
+import swaggerUi from 'swagger-ui-express';
+import { RateLimiterMemory } from 'rate-limiter-flexible';
 
 export interface AppOptions {
   db: Knex;
@@ -36,6 +43,8 @@ export interface AppOptions {
   isShuttingDown?: () => boolean;
   /** The clock for return-window and refund-deadline maths; tests move it. */
   now?: () => Date;
+  /** Per-API-key rate limiters (Redis-backed in the server, shared by all containers). */
+  apiKeyLimiter?: LimiterFactory;
 }
 
 export function createApp(opts: AppOptions): Express {
@@ -70,6 +79,30 @@ export function createApp(opts: AppOptions): Express {
       checks: opts.readinessChecks,
       timeoutMs: opts.readinessTimeoutMs ?? 2000,
       isShuttingDown: opts.isShuttingDown ?? (() => false),
+    }),
+  );
+
+  // The public API for partner systems: API keys only, no cookies or sessions.
+  app.use(
+    '/api/v1',
+    publicApiRouter({
+      db: opts.db,
+      storage: opts.storage,
+      queue: opts.extractionQueue,
+      now: opts.now,
+      limiterFor:
+        opts.apiKeyLimiter ??
+        ((points) =>
+          new RateLimiterMemory({ keyPrefix: `apikey:${points}`, points, duration: 60 })),
+    }),
+  );
+  // Its documentation (Swagger UI reads /api/v1/openapi.json).
+  app.use(
+    '/api/docs',
+    swaggerUi.serve,
+    swaggerUi.setup(openApiDocument(), {
+      customSiteTitle: 'Heron Returns API',
+      swaggerOptions: { persistAuthorization: false },
     }),
   );
 
@@ -119,6 +152,8 @@ export function createApp(opts: AppOptions): Express {
   );
   signedIn.use('/returns', workflowRouter({ db: opts.db, now: opts.now }));
   signedIn.use('/rules', rulesRouter({ db: opts.db }));
+  signedIn.use('/api-keys', apiKeysRouter({ db: opts.db }));
+  signedIn.use('/webhooks', webhooksRouter({ db: opts.db, encryptionKey: opts.addressKey }));
   api.use(signedIn);
 
   app.use('/api', api);

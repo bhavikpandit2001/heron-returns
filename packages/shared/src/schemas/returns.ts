@@ -95,7 +95,10 @@ export interface ReturnDto extends ReturnSummaryDto {
   processingError: string | null;
   processingAttempts: number;
   extractedAt: string | null;
-  createdBy: { id: number; name: string };
+  /** A person in the app, or a partner system's API key. */
+  createdBy: { type: 'user' | 'api_key'; id: number; name: string };
+  /** The partner's own reference, for returns created through the public API. */
+  externalRef: string | null;
   updatedAt: string;
   submittedAt: string | null;
   submittedBy: { id: number; name: string } | null;

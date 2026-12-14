@@ -111,16 +111,22 @@ export function workflowRouter(deps: { db: Knex; now?: () => Date }) {
     const rows = await scoped(db, 'audit_log', auth.orgId)
       .where({ entity_type: 'return', entity_id: id })
       .leftJoin('users', 'users.id', 'audit_log.actor_user_id')
+      .leftJoin('api_keys', 'api_keys.id', 'audit_log.actor_api_key_id')
       .orderBy('audit_log.created_at', 'desc')
       .orderBy('audit_log.id', 'desc')
       .limit(200)
-      .select('audit_log.*', 'users.name as user_name');
+      .select('audit_log.*', 'users.name as user_name', 'api_keys.name as key_name');
     const items: HistoryEntryDto[] = rows.map((r) => ({
       id: Number(r.id),
       action: r.action,
       actor: {
         type: r.actor_type,
-        name: r.actor_type === 'user' ? r.user_name : r.actor_type === 'system' ? 'Heron' : null,
+        name:
+          r.actor_type === 'user'
+            ? r.user_name
+            : r.actor_type === 'api_key'
+              ? `API key "${r.key_name}"`
+              : 'Heron',
       },
       changes: typeof r.changes === 'string' ? JSON.parse(r.changes) : r.changes,
       createdAt: isoRequired(r.created_at),

@@ -10,13 +10,15 @@ re-run the earlier sections before marking a phase ✅ (quick regression).
 | 2 Returns & extraction | 6–9, 10 |
 | 3 Workflow & rules | 12, 13 |
 | 4 List & live updates | 14, 15 |
+| 5 Integrations | 16, 17, 18 |
 
 ## Before you start
 
 - Running: MySQL (`infra/dev-windows/start-mysql.ps1`, port 3307), SeaweedFS
   (`infra/dev-windows/start-seaweedfs.ps1`, port 8333), Memurai (Windows service, 6379),
   the API (`npm run dev -w @heron/api`, 3100), the worker (`npm run dev:worker -w @heron/api`)
-  and the web app (`npm run dev -w @heron/web`, 5173).
+  and the web app (`npm run dev -w @heron/web`, 5173). For emails (section 18), Mailpit
+  (`.local\mailpit\mailpit.exe`, SMTP 1025, inbox <http://localhost:8025>).
 - Open <http://localhost:5173>. Every demo account uses the password `heron-demo-2026`
   (accounts are listed in the README, "Seed data").
 - Generate the test forms (written to `apps/api/test/fixtures/pdfs/`, git-ignored):
@@ -221,3 +223,59 @@ Sign in as `admin@northwind.test` in window A and `agent@northwind.test` in wind
 | 15.8 | B approves or submits a return while A has the list open | A's list row changes state without reloading |
 | 15.9 | A on Products & stock; in B sign in as `warehouse@` and adjust a product's stock | A's stock number changes without reloading |
 | 15.10 | Stop the API for a few seconds, then start it | The badge turns grey **Offline**, then back to **Live**; the list catches up |
+
+## 16. API keys and the public API (`admin@northwind.test`)
+
+In PowerShell, call the API through the web app's proxy. Put the key in a variable first:
+`$k = 'hr_live_...'`, then add `-H "Authorization: Bearer $k"` to each `curl.exe` call.
+
+| # | Steps | Expected |
+|---|---|---|
+| 16.1 | Menu → **API keys** → New API key "Online shop", Read and write, 120 | Dialog shows the whole key once, with Copy and a curl example; the list then shows only `hr_live_xxxxxxxx_…` |
+| 16.2 | Agent or Warehouse types `/api-keys` in the address bar | "You don't have access to this page"; no menu item |
+| 16.3 | Open <http://localhost:5173/api/docs> | Swagger UI listing the 6 endpoints, with the rate limit and webhook signing explained at the top |
+| 16.4 | `curl.exe -i http://localhost:5173/api/v1/returns?limit=2` with the key | 200, two returns in snake_case, `next_cursor`, and `X-RateLimit-Limit: 120` / `X-RateLimit-Remaining` headers |
+| 16.5 | Repeat with `&cursor=<next_cursor>` until `next_cursor` is null | Every return once, none repeated |
+| 16.6 | `.../returns?state=refunded&changed_since=2026-01-01T00:00:00Z` | Only refunded returns |
+| 16.7 | Same call without the key, and with a made-up key | 401 both times |
+| 16.8 | `curl.exe http://localhost:5173/api/v1/products/EL-4410/stock` | `{"sku":"EL-4410","name":...,"stock":...}`; `el-4410` works too |
+| 16.9 | `curl.exe -X POST .../products/EL-4410/shipments -H "Content-Type: application/json" -d '{\"quantity\":1,\"reference\":\"SHOP-1\"}'` | 201, stock one lower; the product page shows a Shipment row by `API key "Online shop"` |
+| 16.10 | Ship more than is in stock | 422 `INSUFFICIENT_STOCK`, stock unchanged |
+| 16.11 | `curl.exe -X POST .../returns -F "file=@../samples/sample-1.pdf" -F external_ref=SHOP-9001` | 201 with `external_ref`; the return appears live in the list, uploaded by `API key "Online shop"`, and is read by the worker |
+| 16.12 | Send 16.11 again | 200 with the same return id; no second return |
+| 16.13 | Refund a return that's still Approved: `POST .../returns/<id>/refund` with `{"refund_reference":"RF-1"}` | 409 `INVALID_STATE` |
+| 16.14 | Refund an Inspected return the same way | 200, Refunded; its History shows "Refunded … by API key "Online shop"" |
+| 16.15 | Create a **Read only** key and try 16.9 with it | 403 `INSUFFICIENT_SCOPE` |
+| 16.16 | Create a key with limit 10; call the stock endpoint 11 times within a minute | The 11th answers 429 with `Retry-After` |
+| 16.17 | **Revoke** the 16.1 key, then call 16.4 again | Greyed "Revoked" row; the call answers 401 |
+
+## 17. Webhooks (`admin@northwind.test`)
+
+Start a receiver in a terminal: `npm run webhook-receiver -w @heron/api` (prints each
+delivery on <http://localhost:4005/hook>).
+
+| # | Steps | Expected |
+|---|---|---|
+| 17.1 | Menu → **Webhooks** → Add webhook, URL `http://localhost:4005/hook`, all 3 events | Signing secret shown once, with a verification example |
+| 17.2 | Stop the receiver; start it again with `$env:WEBHOOK_SECRET='whsec_...'` set first | — |
+| 17.3 | **Send test** | The receiver prints `ping … signature OK`; "Last delivery: delivered (200)" |
+| 17.4 | Approve a return, or record a shipment (16.9) | Receiver prints `return.status_changed` (`from`, `to`) or `stock.changed` (`stock`, `change`), signature OK |
+| 17.5 | Refund through the API (16.14) | Both `return.status_changed` and `return.refunded` (with `refund_reference`) |
+| 17.6 | **Deliveries** | Each delivery with status, answer code and time; clicking a row shows its body |
+| 17.7 | Restart the receiver with `$env:FAIL='1'`, then cause an event | The delivery shows "pending", the answer 500 and "Next try" about a minute later |
+| 17.8 | Restart it without FAIL, press **Send again** on a failed or delivered row | Delivered; the receiver prints it again |
+| 17.9 | Untick `stock.changed` in **Edit**, adjust stock | Nothing arrives |
+| 17.10 | Switch the webhook **Off**, approve a return | Nothing arrives; "Send test" is disabled |
+| 17.11 | **New secret**, then Send test with the receiver still on the old secret | `signature WRONG` |
+| 17.12 | **Delete** | Gone, with its log |
+
+## 18. Emails (Mailpit at <http://localhost:8025>)
+
+| # | Steps | Expected |
+|---|---|---|
+| 18.1 | `agent@` submits a damaged return that a rule sends for approval | Each approver gets "Approval needed: Return #… (order …)" with the rule and a link to the return; Alex (the submitter) gets nothing |
+| 18.2 | `agent2@` puts a return submitted by Alex on hold with a comment | Alex gets "On hold: Return #…" with the comment and a link |
+| 18.3 | Reject a return submitted by Alex, with a reason | Alex gets "Rejected: Return #…" with the reason |
+| 18.4 | Admin reassigns a pending return to someone not yet asked | Only that person gets "Approval needed …" |
+| 18.5 | Ship or adjust a product down to 0 | Every Admin gets "Out of stock: <SKU> <name>" with a link to the product |
+| 18.6 | Click a link in any email | Opens that return or product in the app |

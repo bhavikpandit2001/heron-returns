@@ -33,6 +33,8 @@ const WORK: NavItem[] = [
 const ADMIN: NavItem[] = [
   { to: '/rules', label: 'Approval rules', icon: '⚖️', permission: 'rules:manage' },
   { to: '/users', label: 'Users', icon: '🧑‍💼', permission: 'users:manage' },
+  { to: '/api-keys', label: 'API keys', icon: '🔑', permission: 'apiKeys:manage' },
+  { to: '/webhooks', label: 'Webhooks', icon: '🔔', permission: 'webhooks:manage' },
 ];
 
 export function AppLayout() {

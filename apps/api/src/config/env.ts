@@ -42,6 +42,13 @@ const EnvSchema = z.object({
   SMTP_HOST: z.string().min(1),
   SMTP_PORT: z.coerce.number().int().positive().default(1025),
   MAIL_FROM: z.string().min(1).default('Heron Returns <no-reply@heron.local>'),
+  /** The web app's address, for links in emails. */
+  APP_URL: z.url().default('http://localhost:8080'),
+  /**
+   * Webhook URLs may point at private or local addresses (localhost, 10.x, 192.168.x…).
+   * Off in production: an Admin could otherwise make the worker call internal services.
+   */
+  WEBHOOK_ALLOW_PRIVATE_URLS: bool.default(false),
 
   /** Readiness check timeout per dependency. */
   READINESS_TIMEOUT_MS: z.coerce.number().int().positive().default(2000),

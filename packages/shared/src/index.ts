@@ -8,3 +8,4 @@ export * from './schemas/customers.js';
 export * from './schemas/products.js';
 export * from './schemas/returns.js';
 export * from './schemas/workflow.js';
+export * from './schemas/integrations.js';

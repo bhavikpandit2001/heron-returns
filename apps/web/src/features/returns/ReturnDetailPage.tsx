@@ -354,6 +354,7 @@ function ReturnView({ ret, viewers }: { ret: ReturnDto; viewers: Viewer[] }) {
           </Group>
           <Text size="sm" c="dimmed">
             Uploaded by {ret.createdBy.name} · {formatDateTime(ret.createdAt, user.timezone)}
+            {ret.externalRef && ` · Partner reference ${ret.externalRef}`}
           </Text>
         </div>
         <Viewers viewers={viewers} />

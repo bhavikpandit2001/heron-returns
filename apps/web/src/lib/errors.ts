@@ -42,3 +42,10 @@ export function applyFieldErrors<T extends FieldValues>(
   }
   return fields.some((f) => f.field);
 }
+
+/** The API's per-field validation messages, keyed by field (null if there are none). */
+export function fieldErrors(err: AnyError): Record<string, string> | null {
+  const fields = (body(err)?.error?.details?.fields ?? []).filter((f) => f.field);
+  if (fields.length === 0) return null;
+  return Object.fromEntries(fields.map((f) => [f.field as string, f.message]));
+}

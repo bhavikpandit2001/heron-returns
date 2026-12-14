@@ -47,8 +47,11 @@ export interface ReturnRow {
   processing_error: string | null;
   processing_attempts: number;
   extracted_at: Date | null;
-  created_by_user_id: number;
-  created_by_name: string;
+  created_by_user_id: number | null;
+  created_by_name: string | null;
+  created_by_api_key_id: number | null;
+  created_by_key_name: string | null;
+  external_ref: string | null;
   created_at: Date;
   updated_at: Date;
   priority: Priority | null;
@@ -199,7 +202,8 @@ export function visibleReturns(db: Knex | Knex.Transaction, orgId: number, role:
 export function selectReturn(q: Knex.QueryBuilder) {
   return q
     .leftJoin('customers', 'customers.id', 'returns.customer_id')
-    .join('users', 'users.id', 'returns.created_by_user_id')
+    .leftJoin('users', 'users.id', 'returns.created_by_user_id')
+    .leftJoin('api_keys', 'api_keys.id', 'returns.created_by_api_key_id')
     .leftJoin('users as submitter', 'submitter.id', 'returns.submitted_by_user_id')
     .join('organisations', 'organisations.id', 'returns.org_id')
     .select(
@@ -207,6 +211,7 @@ export function selectReturn(q: Knex.QueryBuilder) {
       'customers.name as customer_display_name',
       'customers.timezone as customer_timezone',
       'users.name as created_by_name',
+      'api_keys.name as created_by_key_name',
       'submitter.name as submitted_by_name',
       'organisations.timezone as org_timezone',
       'organisations.return_window_days as org_return_window_days',
@@ -349,7 +354,14 @@ export async function loadReturn(
     processingError: row.processing_error,
     processingAttempts: row.processing_attempts,
     extractedAt: iso(row.extracted_at),
-    createdBy: { id: Number(row.created_by_user_id), name: row.created_by_name },
+    createdBy: row.created_by_user_id
+      ? { type: 'user', id: Number(row.created_by_user_id), name: row.created_by_name ?? '' }
+      : {
+          type: 'api_key',
+          id: Number(row.created_by_api_key_id),
+          name: `API key "${row.created_by_key_name ?? ''}"`,
+        },
+    externalRef: row.external_ref,
     updatedAt: isoRequired(row.updated_at),
     submittedAt: iso(row.submitted_at),
     submittedBy: row.submitted_by_user_id
