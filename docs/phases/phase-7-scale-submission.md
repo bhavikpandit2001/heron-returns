@@ -20,8 +20,8 @@
 - [x] Index tuning with EXPLAIN evidence (list p95 from over 1 s to 27–161 ms; text search about 0.5 s; see README Notes)
 - [x] Cross-tenant test sweep (`tenancy.int.test.ts`)
 - [x] README + Notes
-- [ ] Fresh-clone test on Ubuntu 24.04 + Docker only
-- [ ] Deferred Docker checks for Phases 0–6: `docker compose up` boots cleanly and `docker compose run --rm test` passes (development used native MySQL/Memurai/SeaweedFS)
+- [x] Fresh-clone test on Ubuntu 24.04 + Docker only
+- [x] Deferred Docker checks for Phases 0–6: `docker compose up` boots cleanly and `docker compose run --rm test` passes (development used native MySQL/Memurai/SeaweedFS)
 - [x] Optional extras: rule preview, reading failures view (webhook log came with Phase 5)
 - [ ] Include AI session prompts/transcripts (optional)
 
@@ -41,4 +41,4 @@ Submission-ready repository.
 ## Docker (Linux PC, reported by the user, 2026-12-15, before the fixes above)
 - Fresh clone, `docker compose up -d --build`: all services up, `setup` exited; `/readyz` answered 200 from both api1 and api2.
 - Demo seed and 200,000-return seed completed. Web tests 9/9.
-- Still to confirm: the API suite's totals in Docker, uploading a form in the browser, and a run of the latest commit.
+- Confirmed later the same day: the app works from a fresh clone on Ubuntu with only Docker, and `docker compose run --rm test` passed.

@@ -13,9 +13,9 @@
 | 4 | [List, realtime, concurrency](phases/phase-4-list-realtime.md) | ✅ Done | 2026-12-14 | 2026-12-14 | Native: api 229/229 (17 Phase 4 integration incl. two API instances over Redis), web 9/9 | Live updates and presence checked in the browser. 200k-row timing and Docker in Phase 7 |
 | 5 | [Integrations](phases/phase-5-integrations.md) | ✅ Done | 2026-12-14 | 2026-12-14 | Native: api 249/249 (20 Phase 5 integration), web 9/9 | API key, signed webhooks and every email checked by hand (Mailpit). Docker run in Phase 7 |
 | 6 | [Admin features](phases/phase-6-admin-features.md) | ✅ Done | 2026-12-14 | 2026-12-15 | Native: api 265/265 (15 Phase 6 integration), web 9/9 | 200k-row export measured (flat memory); pages checked in the browser. Docker run in Phase 7 |
-| 7 | [Scale & submission](phases/phase-7-scale-submission.md) | 🟨 In progress | 2026-12-15 | — | — | |
+| 7 | [Scale & submission](phases/phase-7-scale-submission.md) | ✅ Done | 2026-12-15 | 2026-12-15 | Native: api 288/288, web 9/9. Docker on Ubuntu: test run passed | Fresh clone with only Docker works; checked on a separate Linux PC |
 
-**Overall progress:** 7 / 8 phases done
+**Overall progress:** 8 / 8 phases done
 
 ---
 
@@ -27,6 +27,12 @@
 - Delivered: ...
 - Deviations / left out: ...
 -->
+
+### 2026-12-15 — Phase 7: Scale & submission → ✅ Done
+- Tests: native api 288 passed, 0 failed; web 9 passed; lint and typecheck clean. `docker compose run --rm test` passed on an Ubuntu PC, from a fresh clone with only Docker (this also covers the Docker checks deferred from Phases 0–6).
+- Delivered: 200,000-return loader (107 s and 223 s in two native runs), list speed at that size, cross-organisation test sweep, rule preview, reading failures page, final README.
+- Fixed while finishing: deadlocks when returns are submitted at the same moment; CSV exports left waiting after a database reset; API keys shown without their name in stock history.
+- Left out: metrics endpoint, comments with @mentions, an Edit product screen (the app API supports it).
 
 ### 2026-12-15 — Phase 6: Admin features → ✅ Done
 - Tests (native MySQL 8.4 + Memurai + SeaweedFS): api 265 passed, 0 failed; web 9 passed. Lint, typecheck, Prettier, builds clean; migration rolls back and reapplies.
