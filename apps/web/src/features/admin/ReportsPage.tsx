@@ -22,11 +22,13 @@ import {
 } from '@mantine/core';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { Pager } from '../../components/ListControls';
 import { PageHeader } from '../../components/PageHeader';
 import { errorMessage } from '../../lib/errors';
 import { CATEGORY_LABELS, formatDate, formatMoney, REASON_LABELS } from '../../lib/format';
 import { useCurrentUser } from '../../lib/usePermission';
 import { StateBadge } from '../returns/badges';
+import { useListReturnsQuery } from '../returns/returnsApi';
 import { useGetReportsQuery } from './adminApi';
 
 const REASON_COLORS: Record<string, string> = {
@@ -69,6 +71,23 @@ const PRESETS = {
   year: (today: string) => `${today.slice(0, 4)}-01-01`,
 };
 
+const ROWS_PER_PAGE = 10;
+
+/** One page of rows that are already loaded, and the props for its `Pager`. */
+function usePaged<T>(rows: T[]) {
+  const [page, setPage] = useState(1);
+  // A live update can leave fewer rows than the page being looked at.
+  const current = Math.min(page, Math.max(1, Math.ceil(rows.length / ROWS_PER_PAGE)));
+  return {
+    rows: rows.slice((current - 1) * ROWS_PER_PAGE, current * ROWS_PER_PAGE),
+    pager: { page: current, pageSize: ROWS_PER_PAGE, total: rows.length, onChange: setPage },
+  };
+}
+
+/** Whole days from one calendar date to another. */
+const daysBetween = (from: string, to: string) =>
+  Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+
 const money = (totals: MoneyTotal[]) =>
   totals.length === 0 ? '—' : totals.map((t) => formatMoney(t.totalMinor, t.currency)).join(' + ');
 
@@ -99,6 +118,7 @@ function Section({
 }
 
 function ByReason({ r }: { r: ReportsDto }) {
+  const { rows, pager } = usePaged(r.byReason);
   const reasons = [...RETURN_REASONS, 'unknown'].filter((x) =>
     r.byReason.some((b) => b.reason === x),
   );
@@ -141,7 +161,7 @@ function ByReason({ r }: { r: ReportsDto }) {
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
-              {r.byReason.map((b) => (
+              {rows.map((b) => (
                 <Table.Tr key={`${b.month}-${b.reason}`}>
                   <Table.Td>{monthLabel(b.month)}</Table.Td>
                   <Table.Td>{reasonLabel(b.reason)}</Table.Td>
@@ -151,6 +171,7 @@ function ByReason({ r }: { r: ReportsDto }) {
               ))}
             </Table.Tbody>
           </Table>
+          <Pager {...pager} />
         </>
       )}
     </Section>
@@ -167,6 +188,12 @@ function Inspected({ r }: { r: ReportsDto }) {
     };
   });
   const order = [...PRODUCT_CATEGORIES, 'unknown'];
+  const { rows, pager } = usePaged(
+    [...r.inspected].sort(
+      (a, b) =>
+        a.month.localeCompare(b.month) || order.indexOf(a.category) - order.indexOf(b.category),
+    ),
+  );
   return (
     <Section
       title="Units inspected"
@@ -199,28 +226,23 @@ function Inspected({ r }: { r: ReportsDto }) {
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
-              {[...r.inspected]
-                .sort(
-                  (a, b) =>
-                    a.month.localeCompare(b.month) ||
-                    order.indexOf(a.category) - order.indexOf(b.category),
-                )
-                .map((i) => {
-                  const total = i.resellable + i.notResellable;
-                  return (
-                    <Table.Tr key={`${i.month}-${i.category}`}>
-                      <Table.Td>{monthLabel(i.month)}</Table.Td>
-                      <Table.Td>{categoryLabel(i.category)}</Table.Td>
-                      <Table.Td ta="right">{i.resellable}</Table.Td>
-                      <Table.Td ta="right">{i.notResellable}</Table.Td>
-                      <Table.Td ta="right">
-                        {total ? `${Math.round((i.resellable / total) * 100)}%` : '—'}
-                      </Table.Td>
-                    </Table.Tr>
-                  );
-                })}
+              {rows.map((i) => {
+                const total = i.resellable + i.notResellable;
+                return (
+                  <Table.Tr key={`${i.month}-${i.category}`}>
+                    <Table.Td>{monthLabel(i.month)}</Table.Td>
+                    <Table.Td>{categoryLabel(i.category)}</Table.Td>
+                    <Table.Td ta="right">{i.resellable}</Table.Td>
+                    <Table.Td ta="right">{i.notResellable}</Table.Td>
+                    <Table.Td ta="right">
+                      {total ? `${Math.round((i.resellable / total) * 100)}%` : '—'}
+                    </Table.Td>
+                  </Table.Tr>
+                );
+              })}
             </Table.Tbody>
           </Table>
+          <Pager {...pager} />
         </>
       )}
     </Section>
@@ -264,55 +286,70 @@ function RefundTime({ r }: { r: ReportsDto }) {
   );
 }
 
-function Overdue({ r }: { r: ReportsDto }) {
-  const o = r.overdue;
+/** Paged by the server, like the return list: there can be thousands. */
+function Overdue({ today }: { today: string }) {
+  const [page, setPage] = useState(1);
+  const { data, error } = useListReturnsQuery({
+    overdue: 'true',
+    sort: 'due',
+    page,
+    pageSize: ROWS_PER_PAGE,
+  });
+  // Refunds recorded meanwhile can empty the last page: step back to the new last one.
+  const lastPage = Math.max(1, Math.ceil((data?.total ?? 0) / ROWS_PER_PAGE));
+  if (data && page > lastPage) setPage(lastPage);
   return (
     <Section
-      title={`Overdue for refund now (${o.count})`}
+      title={`Overdue for refund now${data ? ` (${data.total})` : ''}`}
       note="Received or inspected, not refunded, past the refund due date. Not limited to the period above."
     >
-      {o.count === 0 ? (
-        <Text c="dimmed">No returns are overdue.</Text>
-      ) : (
-        <Table striped verticalSpacing="xs" fz="sm">
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Return</Table.Th>
-              <Table.Th>Customer</Table.Th>
-              <Table.Th>State</Table.Th>
-              <Table.Th>Due</Table.Th>
-              <Table.Th ta="right">Overdue by</Table.Th>
-              <Table.Th ta="right">Value</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {o.items.map((x) => (
-              <Table.Tr key={x.id}>
-                <Table.Td>
-                  <Anchor component={Link} to={`/returns/${x.id}`} size="sm">
-                    #{x.id} {x.orderNumber}
-                  </Anchor>
-                </Table.Td>
-                <Table.Td>{x.customerName ?? '—'}</Table.Td>
-                <Table.Td>
-                  <StateBadge state={x.state} />
-                </Table.Td>
-                <Table.Td>{formatDate(x.refundDueDate)}</Table.Td>
-                <Table.Td ta="right">
-                  <Badge color="red" variant="light">
-                    {x.daysOverdue} day{x.daysOverdue === 1 ? '' : 's'}
-                  </Badge>
-                </Table.Td>
-                <Table.Td ta="right">{formatMoney(x.totalMinor, x.currency)}</Table.Td>
+      {error && <Alert color="red">{errorMessage(error)}</Alert>}
+      {!data && !error && <Skeleton h={200} />}
+      {data?.total === 0 && <Text c="dimmed">No returns are overdue.</Text>}
+      {data && data.total > 0 && (
+        <>
+          <Table striped verticalSpacing="xs" fz="sm">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Return</Table.Th>
+                <Table.Th>Customer</Table.Th>
+                <Table.Th>State</Table.Th>
+                <Table.Th>Due</Table.Th>
+                <Table.Th ta="right">Overdue by</Table.Th>
+                <Table.Th ta="right">Value</Table.Th>
               </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
-      )}
-      {o.count > o.items.length && (
-        <Anchor component={Link} to="/returns?overdue=true&sort=due" size="sm">
-          See all {o.count} in the return list
-        </Anchor>
+            </Table.Thead>
+            <Table.Tbody>
+              {data.items.map((x) => {
+                const daysOverdue = x.refundDueDate ? daysBetween(x.refundDueDate, today) : 0;
+                return (
+                  <Table.Tr key={x.id}>
+                    <Table.Td>
+                      <Anchor component={Link} to={`/returns/${x.id}`} size="sm">
+                        #{x.id} {x.orderNumber}
+                      </Anchor>
+                    </Table.Td>
+                    <Table.Td>{x.customer?.name ?? x.customerName ?? '—'}</Table.Td>
+                    <Table.Td>
+                      <StateBadge state={x.state} />
+                    </Table.Td>
+                    <Table.Td>{formatDate(x.refundDueDate)}</Table.Td>
+                    <Table.Td ta="right">
+                      <Badge color="red" variant="light">
+                        {daysOverdue} day{daysOverdue === 1 ? '' : 's'}
+                      </Badge>
+                    </Table.Td>
+                    <Table.Td ta="right">{formatMoney(x.totalMinor, x.currency)}</Table.Td>
+                  </Table.Tr>
+                );
+              })}
+            </Table.Tbody>
+          </Table>
+          <Pager page={page} pageSize={ROWS_PER_PAGE} total={data.total} onChange={setPage} />
+          <Anchor component={Link} to="/returns?overdue=true&sort=due" size="sm">
+            Open in the return list, to filter or export
+          </Anchor>
+        </>
       )}
     </Section>
   );
@@ -385,10 +422,11 @@ export function ReportsPage() {
       {!data && !error && valid && <Skeleton h={400} />}
       {data && (
         <>
-          <ByReason r={data} />
-          <Inspected r={data} />
+          {/* A new period starts its tables at page 1. */}
+          <ByReason key={`reason-${data.range.from}-${data.range.to}`} r={data} />
+          <Inspected key={`inspected-${data.range.from}-${data.range.to}`} r={data} />
           <RefundTime r={data} />
-          <Overdue r={data} />
+          <Overdue today={today} />
         </>
       )}
     </Stack>

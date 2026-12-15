@@ -342,3 +342,4 @@ delivery on <http://localhost:4005/hook>).
 | 23.6 | Submit a return that a "reject automatically" rule matches | The submitter gets a "Rejected" email with the rule's reason |
 | 23.7 | After the large seed, open Returns as Admin and as Warehouse; go to the last page | Pages open without a noticeable wait |
 | 23.8 | Open `/api/docs` using the machine's IP address instead of `localhost` | Swagger loads |
+| 23.9 | **Reports** as an Admin: use the page buttons under each table, then change the period | 10 rows a page; the charts still cover the whole period; the month tables go back to page 1; every overdue return can be reached |
