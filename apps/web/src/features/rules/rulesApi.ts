@@ -1,4 +1,4 @@
-import type { RuleDto, RuleInput } from '@heron/shared';
+import type { RuleDto, RuleInput, RulePreviewDto, RulePreviewInput } from '@heron/shared';
 import { baseApi } from '../../api/baseApi';
 
 export const rulesApi = baseApi.injectEndpoints({
@@ -14,6 +14,10 @@ export const rulesApi = baseApi.injectEndpoints({
     updateRule: build.mutation<RuleDto, { id: number; patch: Partial<RuleInput> }>({
       query: ({ id, patch }) => ({ url: `api/rules/${id}`, method: 'PATCH', body: patch }),
       invalidatesTags: ['Rules'],
+    }),
+    /** Nothing is saved: a mutation only so it runs when asked, not on every keystroke. */
+    previewRule: build.mutation<RulePreviewDto, RulePreviewInput>({
+      query: (body) => ({ url: 'api/rules/preview', method: 'POST', body }),
     }),
     deleteRule: build.mutation<void, number>({
       query: (id) => ({ url: `api/rules/${id}`, method: 'DELETE' }),
@@ -40,5 +44,6 @@ export const {
   useCreateRuleMutation,
   useUpdateRuleMutation,
   useDeleteRuleMutation,
+  usePreviewRuleMutation,
   useReorderRulesMutation,
 } = rulesApi;

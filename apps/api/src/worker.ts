@@ -1,7 +1,7 @@
 import { Emitter } from '@socket.io/redis-emitter';
 import { Queue, UnrecoverableError, Worker } from 'bullmq';
 import nodemailer from 'nodemailer';
-import { env } from './config/env.js';
+import { env, productionWarnings } from './config/env.js';
 import { createDb } from './core/db.js';
 import { bullJobSink, setAppUrl, setJobSink } from './core/jobs.js';
 import { logger } from './core/logger.js';
@@ -27,6 +27,7 @@ import { runExport } from './modules/exports/exports.service.js';
 import { deliverWebhook, sweepDeliveries } from './modules/webhooks/delivery.js';
 
 const config = env();
+for (const warning of productionWarnings(config)) logger.warn(warning);
 const connection = createRedis(config.REDIS_URL, { forBullMq: true });
 const db = createDb(config);
 const s3 = createS3(config);

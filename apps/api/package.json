@@ -22,6 +22,7 @@
     "seed:products": "tsx --env-file=dev.env src/scripts/seedDemoParts.ts products",
     "seed:rules": "tsx --env-file=dev.env src/scripts/seedDemoParts.ts rules",
     "seed:bulk": "tsx --env-file=dev.env src/scripts/seedBulk.ts",
+    "seed:large": "tsx --env-file=dev.env src/scripts/seedLarge.ts",
     "fixtures": "tsx test/fixtures/write.ts",
     "forms:walkthrough": "tsx src/scripts/walkthroughForms.ts",
     "docs:types": "tsx src/scripts/genDtoSchemas.ts && prettier --write src/modules/docs/dtoSchemas.generated.ts"

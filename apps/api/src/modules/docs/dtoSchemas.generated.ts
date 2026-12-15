@@ -684,6 +684,87 @@ export const DTO_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     additionalProperties: false,
   },
+  ProcessingFailureDto: {
+    description: 'A return whose form couldn\'t be read, for the Admins\' "Reading failures" page.',
+    type: 'object',
+    properties: {
+      id: {
+        type: 'number',
+      },
+      state: {
+        type: 'string',
+        enum: [
+          'requested',
+          'pending_approval',
+          'on_hold',
+          'rejected',
+          'approved',
+          'received',
+          'inspected',
+          'refunded',
+        ],
+      },
+      orderNumber: {
+        type: ['string', 'null'],
+      },
+      customerName: {
+        type: ['string', 'null'],
+      },
+      fileName: {
+        type: ['string', 'null'],
+        description: "The uploaded file's name.",
+      },
+      uploadedAt: {
+        type: 'string',
+      },
+      uploadedBy: {
+        anyOf: [
+          {
+            type: 'object',
+            properties: {
+              type: {
+                type: 'string',
+                enum: ['user', 'api_key'],
+              },
+              name: {
+                type: 'string',
+              },
+            },
+            required: ['type', 'name'],
+            additionalProperties: false,
+          },
+          {
+            type: 'null',
+          },
+        ],
+        description: 'A person in the app, or an API key (a partner system).',
+      },
+      error: {
+        type: ['string', 'null'],
+        description: 'Why reading failed, as shown on the return.',
+      },
+      attempts: {
+        type: 'number',
+      },
+      failedAt: {
+        type: 'string',
+        description: 'When it last failed.',
+      },
+    },
+    required: [
+      'id',
+      'state',
+      'orderNumber',
+      'customerName',
+      'fileName',
+      'uploadedAt',
+      'uploadedBy',
+      'error',
+      'attempts',
+      'failedAt',
+    ],
+    additionalProperties: false,
+  },
   ProductDto: {
     type: 'object',
     properties: {
@@ -1474,7 +1555,7 @@ export const DTO_SCHEMAS: Record<string, Record<string, unknown>> = {
           },
         ],
         description:
-          'totalValue: minor units (pence/cents) · daysSinceDelivery: whole days ·\nreason/category: enum value. An array for "is one of".',
+          'totalValue: minor units (pence/cents) · daysSinceDelivery: whole days ·\r\nreason/category: enum value. An array for "is one of".',
       },
     },
     required: ['field', 'operator', 'value'],
@@ -1572,6 +1653,97 @@ export const DTO_SCHEMAS: Record<string, Record<string, unknown>> = {
       'conditions',
       'outcome',
       'updatedAt',
+    ],
+    additionalProperties: false,
+  },
+  RulePreviewDto: {
+    type: 'object',
+    properties: {
+      checked: {
+        type: 'number',
+        description: 'Submitted returns looked at: the most recent, within the last 90 days.',
+      },
+      matched: {
+        type: 'number',
+        description: "How many the draft's conditions match.",
+      },
+      decides: {
+        type: 'number',
+        description: 'Of those, how many it would decide (no earlier rule gets there first).',
+      },
+      samples: {
+        type: 'array',
+        items: {
+          $ref: '#/components/schemas/RulePreviewMatchDto',
+        },
+        description: 'Up to 20 matches, newest first.',
+      },
+    },
+    required: ['checked', 'matched', 'decides', 'samples'],
+    additionalProperties: false,
+  },
+  RulePreviewMatchDto: {
+    description: 'One recent return the draft rule matches.',
+    type: 'object',
+    properties: {
+      id: {
+        type: 'number',
+      },
+      orderNumber: {
+        type: ['string', 'null'],
+      },
+      customerName: {
+        type: ['string', 'null'],
+      },
+      totalMinor: {
+        type: ['number', 'null'],
+      },
+      currency: {
+        type: ['string', 'null'],
+      },
+      reason: {
+        type: ['string', 'null'],
+        enum: ['other', 'damaged', 'wrong_item', 'not_as_described', 'changed_mind', null],
+      },
+      category: {
+        type: ['string', 'null'],
+        enum: ['electronics', 'apparel', 'home', 'beauty', 'other', null],
+      },
+      daysSinceDelivery: {
+        type: 'number',
+      },
+      submittedAt: {
+        type: 'string',
+      },
+      decidedByDraft: {
+        type: 'boolean',
+        description:
+          'true when the draft would decide it; false when an earlier rule gets there first.',
+      },
+      earlierRule: {
+        type: ['string', 'null'],
+        description:
+          'The earlier rule that would decide it instead (null when the draft decides it).',
+      },
+      decidedThen: {
+        type: ['string', 'null'],
+        description:
+          'What actually decided it when it was submitted (null: approved automatically).',
+      },
+    },
+    required: [
+      'id',
+      'orderNumber',
+      'customerName',
+      'totalMinor',
+      'currency',
+      'reason',
+      'category',
+      'daysSinceDelivery',
+      'submittedAt',
+      'decidedByDraft',
+      'earlierRule',
+      'decidedThen',
     ],
     additionalProperties: false,
   },

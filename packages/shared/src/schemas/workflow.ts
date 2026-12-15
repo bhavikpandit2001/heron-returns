@@ -135,6 +135,44 @@ export type RuleInputParsed = z.output<typeof ruleInputSchema>;
 
 export const ruleUpdateSchema = ruleInputSchema.partial();
 
+/** "Which recent returns would this rule catch?": a draft, and the rule it replaces if editing. */
+export const rulePreviewSchema = z.object({
+  rule: ruleInputSchema,
+  /** When editing, the draft takes this rule's place in the order. New rules go last. */
+  ruleId: z.number().int().positive().optional(),
+});
+export type RulePreviewInput = z.input<typeof rulePreviewSchema>;
+
+/** One recent return the draft rule matches. */
+export interface RulePreviewMatchDto {
+  id: number;
+  orderNumber: string | null;
+  customerName: string | null;
+  totalMinor: number | null;
+  currency: string | null;
+  reason: ReturnReason | null;
+  category: ProductCategory | null;
+  daysSinceDelivery: number;
+  submittedAt: string;
+  /** true when the draft would decide it; false when an earlier rule gets there first. */
+  decidedByDraft: boolean;
+  /** The earlier rule that would decide it instead (null when the draft decides it). */
+  earlierRule: string | null;
+  /** What actually decided it when it was submitted (null: approved automatically). */
+  decidedThen: string | null;
+}
+
+export interface RulePreviewDto {
+  /** Submitted returns looked at: the most recent, within the last 90 days. */
+  checked: number;
+  /** How many the draft's conditions match. */
+  matched: number;
+  /** Of those, how many it would decide (no earlier rule gets there first). */
+  decides: number;
+  /** Up to 20 matches, newest first. */
+  samples: RulePreviewMatchDto[];
+}
+
 export const ruleOrderSchema = z.object({
   ids: z.array(z.number().int().positive()).min(1).max(500),
 });

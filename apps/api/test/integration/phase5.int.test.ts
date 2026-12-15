@@ -278,6 +278,27 @@ describe.skipIf(!hasDb)('Phase 5: API keys, public API, webhooks and email (MySQ
       expect(one.body.items[0]).toMatchObject({ sku: 'EL-5', quantity: 2 });
     });
 
+    it("another organisation's key can't see or change any of it", async () => {
+      const id = await makeReturn({ state: 'inspected' });
+      const stockBefore = await db('products')
+        .where({ org_id: org.orgId, sku: 'EL-5' })
+        .first('stock');
+      const them = api(keys.other);
+      expect(
+        (await them.post(`/api/v1/returns/${id}/refund`, { refund_reference: 'X' })).status,
+      ).toBe(404);
+      expect((await them.get('/api/v1/products/EL-5/stock')).status).toBe(404);
+      expect((await them.post('/api/v1/products/EL-5/shipments', { quantity: 1 })).status).toBe(
+        404,
+      );
+      const list = await them.get('/api/v1/returns?limit=100');
+      expect(list.body.items.map((r: { id: number }) => r.id)).not.toContain(id);
+      expect(await db('returns').where({ id }).first('state')).toEqual({ state: 'inspected' });
+      expect(await db('products').where({ org_id: org.orgId, sku: 'EL-5' }).first('stock')).toEqual(
+        stockBefore,
+      );
+    });
+
     it('creates a return from a PDF, once per external reference, as the key', async () => {
       const first = await request(app)
         .post('/api/v1/returns')

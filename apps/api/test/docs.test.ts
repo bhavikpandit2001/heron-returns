@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import * as prettier from 'prettier';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { APP_OPERATIONS, appOpenApiDocument } from '../src/modules/docs/appOpenapi.js';
-import { generateDtoSchemas, OUTPUT, renderDtoSchemas } from '../src/scripts/genDtoSchemas.js';
+import { DTO_SCHEMAS } from '../src/modules/docs/dtoSchemas.generated.js';
+import { generateDtoSchemas } from '../src/scripts/genDtoSchemas.js';
 import { testApp } from './helpers/app.js';
 
 const src = (path: string) => fileURLToPath(new URL(`../src/${path}`, import.meta.url));
@@ -50,13 +50,10 @@ describe('App API documentation', () => {
     expect(documented).toEqual(inCode);
   });
 
-  it('response schemas are up to date with the shared types (npm run docs:types)', async () => {
-    const config = (await prettier.resolveConfig(OUTPUT)) ?? {};
-    const expected = await prettier.format(renderDtoSchemas(generateDtoSchemas()), {
-      ...config,
-      filepath: OUTPUT,
-    });
-    expect(readFileSync(OUTPUT, 'utf8')).toBe(expected);
+  it('response schemas are up to date with the shared types (npm run docs:types)', () => {
+    // Compared as data, so formatting doesn't matter (the Docker test image has no
+    // Prettier config).
+    expect(DTO_SCHEMAS).toEqual(generateDtoSchemas());
   }, 60_000);
 
   it('every $ref points at a schema that exists', () => {

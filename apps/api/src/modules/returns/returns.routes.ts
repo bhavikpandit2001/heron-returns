@@ -1,6 +1,8 @@
 import {
   idParamSchema,
+  listQuerySchema,
   MAX_UPLOAD_BYTES,
+  type ProcessingFailureDto,
   returnItemsSchema,
   returnListQuerySchema,
   returnUpdateSchema,
@@ -12,7 +14,7 @@ import multer from 'multer';
 import { authOf, requirePermission } from '../../core/auth/middleware.js';
 import { userActor } from '../../core/auth/types.js';
 import { conflict, HttpError, notFound } from '../../core/errors.js';
-import { paginate } from '../../core/pagination.js';
+import { likeContains, paginate } from '../../core/pagination.js';
 import { scoped } from '../../core/tenancy.js';
 import { parse } from '../../core/validate.js';
 import { diff, recordAudit } from '../audit/audit.js';
@@ -89,6 +91,67 @@ export function returnsRouter(deps: {
       await paginate<ReturnRow, ReturnType<typeof toSummary>>(query, {
         ...q,
         map: (r) => toSummary(r, at),
+      }),
+    );
+  });
+
+  /** Returns whose form couldn't be read, newest first (Admins). */
+  router.get('/processing-failures', requirePermission('processing:view'), async (req, res) => {
+    const auth = authOf(req);
+    const q = parse(listQuerySchema, req.query);
+    // The newest document of each return is the one that was read.
+    const latestDoc = db('return_documents')
+      .where('org_id', auth.orgId)
+      .groupBy('return_id')
+      .select('return_id', db.raw('MAX(id) AS id'));
+    const query = db('returns as r')
+      .where({ 'r.org_id': auth.orgId, 'r.processing_status': 'failed' })
+      .leftJoin(latestDoc.as('ld'), 'ld.return_id', 'r.id')
+      .leftJoin('return_documents as d', 'd.id', 'ld.id')
+      .leftJoin('users as u', 'u.id', 'r.created_by_user_id')
+      .leftJoin('api_keys as k', 'k.id', 'r.created_by_api_key_id')
+      .orderBy('r.id', 'desc')
+      .select(
+        'r.id',
+        'r.state',
+        'r.order_number',
+        'r.customer_name',
+        'r.created_at',
+        'r.updated_at',
+        'r.processing_error',
+        'r.processing_attempts',
+        'd.original_filename',
+        'u.name as user_name',
+        'k.name as key_name',
+      );
+    if (q.search) {
+      const term = likeContains(q.search);
+      query.where((w) =>
+        w
+          .whereILike('r.order_number', term)
+          .orWhereILike('r.customer_name', term)
+          .orWhereILike('d.original_filename', term),
+      );
+    }
+    res.json(
+      await paginate<Record<string, unknown>, ProcessingFailureDto>(query, {
+        ...q,
+        map: (r) => ({
+          id: Number(r.id),
+          state: r.state as ProcessingFailureDto['state'],
+          orderNumber: (r.order_number as string | null) ?? null,
+          customerName: (r.customer_name as string | null) ?? null,
+          fileName: (r.original_filename as string | null) ?? null,
+          uploadedAt: new Date(r.created_at as Date).toISOString(),
+          uploadedBy: r.key_name
+            ? { type: 'api_key', name: `API key "${r.key_name as string}"` }
+            : r.user_name
+              ? { type: 'user', name: r.user_name as string }
+              : null,
+          error: (r.processing_error as string | null) ?? null,
+          attempts: Number(r.processing_attempts),
+          failedAt: new Date(r.updated_at as Date).toISOString(),
+        }),
       }),
     );
   });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseEnv } from '../src/config/env.js';
+import { parseEnv, productionWarnings } from '../src/config/env.js';
 
 const valid = {
   DB_HOST: 'mysql',
@@ -40,5 +40,24 @@ describe('parseEnv', () => {
 
   it('fails fast and lists every missing variable', () => {
     expect(() => parseEnv({})).toThrowError(/DB_HOST[\s\S]*REDIS_URL[\s\S]*S3_BUCKET/);
+  });
+});
+
+describe('productionWarnings', () => {
+  it('warns about the Compose placeholders and unsafe switches, only in production', () => {
+    const compose = {
+      ...valid,
+      SESSION_SECRET: 'local-dev-session-secret-change-me-0123456789',
+      ADDRESS_ENCRYPTION_KEY: 'bG9jYWwtZGV2LWFkZHJlc3Mta2V5LTMyLWJ5dGVzISE=',
+      WEBHOOK_ALLOW_PRIVATE_URLS: 'true',
+    };
+    expect(productionWarnings(parseEnv(compose))).toEqual([]);
+    const warnings = productionWarnings(parseEnv({ ...compose, NODE_ENV: 'production' }));
+    expect(warnings).toHaveLength(4);
+    expect(warnings.join(' ')).toMatch(
+      /SESSION_SECRET.*ADDRESS_ENCRYPTION_KEY.*COOKIE_SECURE.*WEBHOOK/,
+    );
+    const real = { ...valid, NODE_ENV: 'production', COOKIE_SECURE: 'true' };
+    expect(productionWarnings(parseEnv(real))).toEqual([]);
   });
 });

@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { RateLimiterRedis } from 'rate-limiter-flexible';
 import { createApp } from './app.js';
-import { env } from './config/env.js';
+import { env, productionWarnings } from './config/env.js';
 import { IoRedisSessionStore } from './core/auth/sessionStore.js';
 import { createDb } from './core/db.js';
 import { bullJobSink, setAppUrl, setJobSink } from './core/jobs.js';
@@ -16,6 +16,7 @@ import { bullExtractionQueue } from './modules/returns/extractionQueue.js';
 import { s3Storage } from './modules/returns/storage.js';
 
 const config = env();
+for (const warning of productionWarnings(config)) logger.warn(warning);
 const db = createDb(config);
 const redis = createRedis(config.REDIS_URL);
 const s3 = createS3(config);

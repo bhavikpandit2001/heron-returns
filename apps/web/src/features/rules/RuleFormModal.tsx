@@ -10,10 +10,13 @@ import {
   type RuleField,
   type RuleInput,
   type RuleOperator,
+  type RulePreviewDto,
 } from '@heron/shared';
 import {
   ActionIcon,
   Alert,
+  Anchor,
+  Badge,
   Button,
   Group,
   Modal,
@@ -23,6 +26,7 @@ import {
   Select,
   Stack,
   Switch,
+  Table,
   TagsInput,
   Text,
   Textarea,
@@ -30,9 +34,12 @@ import {
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { errorMessage } from '../../lib/errors';
 import {
   CATEGORY_LABELS,
+  formatDateTime,
+  formatMoney,
   fromMinor,
   PRIORITY_LABELS,
   REASON_LABELS,
@@ -41,7 +48,7 @@ import {
 import { useCurrentUser } from '../../lib/usePermission';
 import { useListUsersQuery } from '../users/usersApi';
 import { FIELD_LABELS, GROUP_LABELS, OPERATOR_LABELS } from './describeRule';
-import { useCreateRuleMutation, useUpdateRuleMutation } from './rulesApi';
+import { useCreateRuleMutation, usePreviewRuleMutation, useUpdateRuleMutation } from './rulesApi';
 
 /** A condition as the form holds it: text, so half-typed values don't get lost. */
 interface ConditionForm {
@@ -286,6 +293,9 @@ export function RuleFormModal({ rule, onClose }: { rule: RuleDto | null; onClose
   const [create, createState] = useCreateRuleMutation();
   const [update, updateState] = useUpdateRuleMutation();
   const { data: users } = useListUsersQuery({ pageSize: 100 });
+  const [runPreview, previewState] = usePreviewRuleMutation();
+  // The preview belongs to the form as it was; any change hides it until run again.
+  const [preview, setPreview] = useState<{ form: FormState; result: RulePreviewDto } | null>(null);
   const set = (patch: Partial<FormState>) => setForm((f) => ({ ...f, ...patch }));
   const setCondition = (key: number, patch: Partial<ConditionForm>) =>
     set({ conditions: form.conditions.map((c) => (c.key === key ? { ...c, ...patch } : c)) });
@@ -296,6 +306,19 @@ export function RuleFormModal({ rule, onClose }: { rule: RuleDto | null; onClose
       value: String(u.id),
       label: `${u.name} (${u.role === 'admin' ? 'Admin' : 'Agent'})`,
     }));
+
+  const showPreview = async () => {
+    const { input, problems } = toInput(form);
+    setProblems(problems);
+    if (!input) return;
+    try {
+      const result = await runPreview({ rule: input, ruleId: rule?.id }).unwrap();
+      setPreview({ form, result });
+    } catch (err) {
+      setProblems([errorMessage(err)]);
+    }
+  };
+  const currentPreview = preview?.form === form ? preview.result : null;
 
   const save = async () => {
     const { input, problems } = toInput(form);
@@ -459,15 +482,93 @@ export function RuleFormModal({ rule, onClose }: { rule: RuleDto | null; onClose
             ))}
           </Alert>
         )}
-        <Group justify="flex-end">
-          <Button variant="default" onClick={onClose}>
-            Cancel
+        {currentPreview && <RulePreview result={currentPreview} timezone={user.timezone} />}
+        <Group justify="space-between">
+          <Button variant="light" onClick={showPreview} loading={previewState.isLoading}>
+            Preview on recent returns
           </Button>
-          <Button onClick={save} loading={createState.isLoading || updateState.isLoading}>
-            {rule ? 'Save rule' : 'Add rule'}
-          </Button>
+          <Group>
+            <Button variant="default" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button onClick={save} loading={createState.isLoading || updateState.isLoading}>
+              {rule ? 'Save rule' : 'Add rule'}
+            </Button>
+          </Group>
         </Group>
       </Stack>
     </Modal>
+  );
+}
+
+/** What the draft would have caught among recent returns. */
+function RulePreview({ result, timezone }: { result: RulePreviewDto; timezone: string }) {
+  const earlier = result.matched - result.decides;
+  return (
+    <Paper withBorder p="md" bg="var(--mantine-color-gray-0)">
+      <Stack gap="xs">
+        <Text fw={600}>
+          {result.checked === 0
+            ? 'No returns were submitted in the last 90 days, so there is nothing to compare with.'
+            : `Matches ${result.matched} of the last ${result.checked} submitted returns (90 days).`}
+        </Text>
+        {result.matched > 0 && (
+          <Text size="sm" c="dimmed">
+            {earlier === 0
+              ? `It would decide all ${result.decides}.`
+              : `It would decide ${result.decides}; a rule above it gets to the other ${earlier} first.`}{' '}
+            Values are the ones each return was submitted with.
+          </Text>
+        )}
+        {result.samples.length > 0 && (
+          <Table.ScrollContainer minWidth={640} mah={260}>
+            <Table fz="sm" verticalSpacing={4}>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>Return</Table.Th>
+                  <Table.Th>Value</Table.Th>
+                  <Table.Th>Reason</Table.Th>
+                  <Table.Th>Days</Table.Th>
+                  <Table.Th>Submitted</Table.Th>
+                  <Table.Th>With this rule</Table.Th>
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {result.samples.map((m) => (
+                  <Table.Tr key={m.id}>
+                    <Table.Td>
+                      <Anchor component={Link} to={`/returns/${m.id}`} target="_blank" size="sm">
+                        #{m.id}
+                        {m.orderNumber ? ` · ${m.orderNumber}` : ''}
+                      </Anchor>
+                    </Table.Td>
+                    <Table.Td>{formatMoney(m.totalMinor, m.currency)}</Table.Td>
+                    <Table.Td>{m.reason ? REASON_LABELS[m.reason] : '—'}</Table.Td>
+                    <Table.Td>{m.daysSinceDelivery}</Table.Td>
+                    <Table.Td>{formatDateTime(m.submittedAt, timezone)}</Table.Td>
+                    <Table.Td>
+                      {m.decidedByDraft ? (
+                        <Badge size="sm" variant="light" color="teal">
+                          Decides it
+                        </Badge>
+                      ) : (
+                        <Text size="xs" c="dimmed">
+                          “{m.earlierRule}” first
+                        </Text>
+                      )}
+                    </Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+        )}
+        {result.matched > result.samples.length && (
+          <Text size="xs" c="dimmed">
+            Showing the newest {result.samples.length} of {result.matched}.
+          </Text>
+        )}
+      </Stack>
+    </Paper>
   );
 }

@@ -22,6 +22,7 @@ import {
   returnListQuerySchema,
   returnUpdateSchema,
   ruleInputSchema,
+  rulePreviewSchema,
   ruleOrderSchema,
   ruleUpdateSchema,
   stockAdjustmentSchema,
@@ -331,6 +332,17 @@ export const APP_OPERATIONS: AppOperation[] = [
   },
   {
     method: 'get',
+    path: '/returns/processing-failures',
+    tag: 'Returns',
+    summary: "Returns whose form couldn't be read, newest first",
+    description:
+      'For the Admins\' "Reading failures" page: why each failed, how often it was tried, and who uploaded it (a person or an API key). Retry one with `POST /returns/{id}/extraction/retry`.',
+    access: 'processing:view',
+    query: listQuerySchema,
+    ok: { status: 200, description: 'A page of failures', schema: page('ProcessingFailureDto') },
+  },
+  {
+    method: 'get',
     path: '/returns/approvers',
     tag: 'Returns',
     summary: 'Agents and Admins, for the approver filter',
@@ -517,6 +529,17 @@ export const APP_OPERATIONS: AppOperation[] = [
     access: 'rules:manage',
     body: json(ruleInputSchema),
     ok: { status: 201, description: 'The new rule', schema: ref('RuleDto') },
+  },
+  {
+    method: 'post',
+    path: '/rules/preview',
+    tag: 'Approval rules',
+    summary: 'Preview which recent returns a draft rule would catch',
+    description:
+      "Replays the draft against up to 500 returns submitted in the last 90 days, with the values they were submitted with. Nothing is saved. When editing, pass `ruleId` so the draft takes that rule's place in the order; `decides` counts the matches no earlier rule gets to first.",
+    access: 'rules:manage',
+    body: json(rulePreviewSchema),
+    ok: { status: 200, description: 'What the rule would catch', schema: ref('RulePreviewDto') },
   },
   {
     method: 'put',

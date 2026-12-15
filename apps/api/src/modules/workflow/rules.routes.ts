@@ -3,7 +3,10 @@ import {
   idParamSchema,
   ruleInputSchema,
   ruleOrderSchema,
+  rulePreviewSchema,
   ruleUpdateSchema,
+  type RulePreviewDto,
+  type RulePreviewMatchDto,
   type RuleInputParsed,
 } from '@heron/shared';
 import { Router } from 'express';
@@ -11,10 +14,12 @@ import type { Knex } from 'knex';
 import { authOf, requirePermission } from '../../core/auth/middleware.js';
 import { userActor, type AuthContext } from '../../core/auth/types.js';
 import { HttpError, notFound } from '../../core/errors.js';
-import { scoped } from '../../core/tenancy.js';
+import { returnWindow } from '../../core/dates.js';
+import { iso, scoped } from '../../core/tenancy.js';
 import { parse } from '../../core/validate.js';
 import { recordAudit } from '../audit/audit.js';
 import { loadRules, toRuleDto, type LoadedRule } from './rules.repo.js';
+import { decide, ruleMatches, type EngineRule } from './rulesEngine.js';
 
 function columns(input: RuleInputParsed) {
   const o = input.outcome;
@@ -88,6 +93,103 @@ export function rulesRouter(deps: { db: Knex }) {
   router.get('/', async (req, res) => {
     const auth = authOf(req);
     res.json({ items: (await loadRules(db, auth.orgId)).map(toRuleDto) });
+  });
+
+  /**
+   * Replays a draft rule against recently submitted returns, with the facts they were
+   * submitted with, so an Admin can see what it would catch before saving it.
+   */
+  router.post('/preview', async (req, res) => {
+    const auth = authOf(req);
+    const { rule: draft, ruleId } = parse(rulePreviewSchema, req.body);
+    const DRAFT_ID = -1;
+    const draftRule: EngineRule = { ...draft, id: DRAFT_ID, enabled: true };
+
+    // The organisation's enabled rules in order, with the draft in its place.
+    const current = await loadRules(db, auth.orgId, { enabledOnly: true });
+    if (ruleId && !(await loadRules(db, auth.orgId, { ids: [ruleId] })).length) {
+      throw notFound('Rule not found');
+    }
+    let order: EngineRule[];
+    const at = ruleId ? current.findIndex((r) => r.id === ruleId) : -1;
+    if (at >= 0) order = current.map((r) => (r.id === ruleId ? draftRule : r));
+    else if (ruleId) {
+      // Editing a disabled rule: put it back where it sits in the full order.
+      const all = await loadRules(db, auth.orgId);
+      const pos = all.findIndex((r) => r.id === ruleId);
+      order = [
+        ...all.slice(0, pos).filter((r) => r.enabled),
+        draftRule,
+        ...all.slice(pos + 1).filter((r) => r.enabled),
+      ];
+    } else order = [...current, draftRule];
+
+    const since = new Date(Date.now() - 90 * 86_400_000);
+    const rows = await db('returns as r')
+      .join('customers as c', function () {
+        this.on('c.id', 'r.customer_id').andOn('c.org_id', 'r.org_id');
+      })
+      .leftJoin('approval_rules as ar', 'ar.id', 'r.decided_by_rule_id')
+      .where('r.org_id', auth.orgId)
+      .where('r.submitted_at', '>=', since)
+      .whereNotNull('r.delivery_date')
+      .orderBy('r.submitted_at', 'desc')
+      .limit(500)
+      .select(
+        'r.id',
+        'r.order_number',
+        'r.customer_name',
+        'r.total_minor',
+        'r.currency',
+        'r.reason',
+        'r.category',
+        'r.delivery_date',
+        'r.submitted_at',
+        'c.timezone',
+        'ar.name as decided_then',
+      );
+    const org = await db('organisations').where({ id: auth.orgId }).first('return_window_days');
+
+    let matched = 0;
+    let decides = 0;
+    const samples: RulePreviewMatchDto[] = [];
+    for (const r of rows) {
+      const submittedAt = new Date(r.submitted_at);
+      const facts = {
+        totalValue: r.total_minor === null ? null : Number(r.total_minor),
+        reason: r.reason,
+        category: r.category,
+        daysSinceDelivery: returnWindow(
+          String(r.delivery_date).slice(0, 10),
+          r.timezone,
+          org.return_window_days,
+          submittedAt,
+        ).daysSinceDelivery,
+      };
+      if (!ruleMatches(draftRule, facts)) continue;
+      matched++;
+      const winner = decide(order, facts);
+      const byDraft = winner?.id === DRAFT_ID;
+      if (byDraft) decides++;
+      if (samples.length < 20) {
+        samples.push({
+          id: Number(r.id),
+          orderNumber: r.order_number ?? null,
+          customerName: r.customer_name ?? null,
+          totalMinor: facts.totalValue,
+          currency: r.currency ?? null,
+          reason: facts.reason,
+          category: facts.category,
+          daysSinceDelivery: facts.daysSinceDelivery,
+          submittedAt: iso(submittedAt)!,
+          decidedByDraft: byDraft,
+          earlierRule: byDraft ? null : (winner?.name ?? null),
+          decidedThen: r.decided_then ?? null,
+        });
+      }
+    }
+    const body: RulePreviewDto = { checked: rows.length, matched, decides, samples };
+    res.json(body);
   });
 
   router.post('/', async (req, res) => {

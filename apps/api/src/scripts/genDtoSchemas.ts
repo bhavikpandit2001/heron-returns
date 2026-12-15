@@ -38,6 +38,8 @@ export const ROOT_TYPES = [
   'AuditActorOptionDto',
   'ReportsDto',
   'ExportDto',
+  'ProcessingFailureDto',
+  'RulePreviewDto',
   'Address',
 ];
 

@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppLayout } from '../components/AppLayout';
 import { RequireAuth, RequirePermission } from '../components/guards';
 import { AuditPage } from '../features/admin/AuditPage';
+import { ProcessingFailuresPage } from '../features/admin/ProcessingFailuresPage';
 import { ReportsPage } from '../features/admin/ReportsPage';
 import { SettingsPage } from '../features/admin/SettingsPage';
 import { ApiKeysPage } from '../features/integrations/ApiKeysPage';
@@ -80,6 +81,14 @@ export function App() {
                 element={
                   <RequirePermission permission="reports:view">
                     <ReportsPage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="/reading-failures"
+                element={
+                  <RequirePermission permission="processing:view">
+                    <ProcessingFailuresPage />
                   </RequirePermission>
                 }
               />

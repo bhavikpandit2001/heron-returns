@@ -13,6 +13,8 @@ export const PERMISSIONS = {
   'returns:receive': ['warehouse'],
   'returns:inspect': ['warehouse'],
   'returns:refund': ['admin'],
+  /** The list of return forms that couldn't be read. */
+  'processing:view': ['admin'],
   'customers:manage': ['agent', 'admin'],
   'customers:viewAddress': ['admin'],
   'products:manage': ['admin'],

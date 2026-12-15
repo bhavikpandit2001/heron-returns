@@ -79,6 +79,37 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
   return result.data;
 }
 
+/** The placeholder secrets in docker-compose.yml, fine on a laptop and nowhere else. */
+const COMPOSE_DEFAULTS = {
+  SESSION_SECRET: 'local-dev-session-secret-change-me-0123456789',
+  ADDRESS_ENCRYPTION_KEY: 'bG9jYWwtZGV2LWFkZHJlc3Mta2V5LTMyLWJ5dGVzISE=',
+};
+
+/**
+ * Settings that are fine for running the stack locally but not for real use. Logged as a
+ * warning at startup when NODE_ENV=production (the Compose stack runs that way, so these
+ * warn rather than refuse to start).
+ */
+export function productionWarnings(e: Env): string[] {
+  if (e.NODE_ENV !== 'production') return [];
+  const out: string[] = [];
+  if (e.SESSION_SECRET === COMPOSE_DEFAULTS.SESSION_SECRET) {
+    out.push('SESSION_SECRET is the placeholder from docker-compose.yml: set a random one');
+  }
+  if (
+    e.ADDRESS_ENCRYPTION_KEY.equals(Buffer.from(COMPOSE_DEFAULTS.ADDRESS_ENCRYPTION_KEY, 'base64'))
+  ) {
+    out.push(
+      'ADDRESS_ENCRYPTION_KEY is the placeholder from docker-compose.yml: set 32 random bytes',
+    );
+  }
+  if (!e.COOKIE_SECURE) out.push('COOKIE_SECURE is off: turn it on when served over HTTPS');
+  if (e.WEBHOOK_ALLOW_PRIVATE_URLS) {
+    out.push('WEBHOOK_ALLOW_PRIVATE_URLS is on: webhooks may call internal addresses');
+  }
+  return out;
+}
+
 let cached: Env | undefined;
 
 /** Parsed env, validated once. Fails fast on missing or invalid variables. */

@@ -219,3 +219,21 @@ export const returnListQuerySchema = z.object({
 /** The list filters as they travel in the query string. */
 export type ReturnListParams = z.input<typeof returnListQuerySchema>;
 export type ReturnListQuery = z.infer<typeof returnListQuerySchema>;
+
+/** A return whose form couldn't be read, for the Admins' "Reading failures" page. */
+export interface ProcessingFailureDto {
+  id: number;
+  state: ReturnState;
+  orderNumber: string | null;
+  customerName: string | null;
+  /** The uploaded file's name. */
+  fileName: string | null;
+  uploadedAt: string;
+  /** A person in the app, or an API key (a partner system). */
+  uploadedBy: { type: 'user' | 'api_key'; name: string } | null;
+  /** Why reading failed, as shown on the return. */
+  error: string | null;
+  attempts: number;
+  /** When it last failed. */
+  failedAt: string;
+}

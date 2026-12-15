@@ -1,6 +1,7 @@
 import type {
   HistoryEntryDto,
   Paginated,
+  ProcessingFailureDto,
   ReturnDto,
   ReturnItemsInput,
   ReturnListParams,
@@ -77,6 +78,13 @@ export const returnsApi = baseApi.injectEndpoints({
         ...(error ? [{ type: 'Returns' as const, id }] : []),
       ],
     }),
+    listProcessingFailures: build.query<
+      Paginated<ProcessingFailureDto>,
+      { page: number; pageSize: number; search?: string }
+    >({
+      query: (params) => ({ url: 'api/returns/processing-failures', params }),
+      providesTags: ['Returns'],
+    }),
     retryExtraction: build.mutation<ReturnDto, number>({
       query: (id) => ({ url: `api/returns/${id}/extraction/retry`, method: 'POST' }),
       invalidatesTags: (_r, _e, id) => ['Returns', { type: 'Returns', id }],
@@ -92,6 +100,7 @@ export const {
   useUpdateReturnMutation,
   useUpdateReturnItemsMutation,
   useRetryExtractionMutation,
+  useListProcessingFailuresQuery,
   useGetReturnHistoryQuery,
   useReturnActionMutation,
 } = returnsApi;
