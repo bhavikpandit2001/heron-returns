@@ -3,9 +3,12 @@ import type { Redis } from 'ioredis';
 import type { Knex } from 'knex';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parseEnv, type Env } from '../../src/config/env.js';
+import { Queue } from 'bullmq';
 import { createDb } from '../../src/core/db.js';
+import { bullJobSink } from '../../src/core/jobs.js';
 import { createRedis } from '../../src/core/redis.js';
 import { createS3 } from '../../src/core/s3.js';
+import { QUEUES } from '../../src/jobs/queues.js';
 import { dependencyChecks, runChecks } from '../../src/modules/health/health.js';
 
 // Runs inside Docker Compose (the `test` service), where real MySQL, Redis and MinIO exist.
@@ -52,5 +55,22 @@ describe.skipIf(!hasInfra)('infrastructure (Docker only)', () => {
   it('uses utf8mb4 for the database', async () => {
     const [rows] = await db.raw('SELECT @@character_set_database AS cs');
     expect(rows[0].cs).toBe('utf8mb4');
+  });
+
+  it('queues an export whose id was used before the database was reset', async () => {
+    // Its own Redis database, so a running worker doesn't take the jobs.
+    const connection = redis.duplicate({ db: 15 });
+    const sink = bullJobSink(connection);
+    const queue = new Queue(QUEUES.exports, { connection });
+    try {
+      await sink.runExport({ exportId: 1 });
+      await sink.runExport({ exportId: 1 });
+      expect(await queue.getWaitingCount()).toBe(2);
+    } finally {
+      await queue.obliterate({ force: true });
+      await queue.close();
+      await sink.close();
+      await connection.quit();
+    }
   });
 });

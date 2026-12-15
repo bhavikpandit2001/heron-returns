@@ -53,6 +53,7 @@ type MovementRow = {
   actor_user_id: number | null;
   actor_api_key_id: number | null;
   actor_name: string | null;
+  key_name: string | null;
   created_at: Date;
 };
 
@@ -71,7 +72,10 @@ const toMovementDto = (r: MovementRow): StockMovementDto => ({
         : r.actor_type === 'api_key'
           ? Number(r.actor_api_key_id)
           : null,
-    name: r.actor_name,
+    name:
+      r.actor_type === 'api_key'
+        ? `API key "${r.key_name ?? `#${r.actor_api_key_id}`}"`
+        : r.actor_name,
   },
   createdAt: isoRequired(r.created_at),
 });
@@ -186,8 +190,9 @@ export function productsRouter(deps: { db: Knex }) {
     if (!exists) throw notFound('Product not found');
     const query = db('stock_movements as m')
       .leftJoin('users as u', 'u.id', 'm.actor_user_id')
+      .leftJoin('api_keys as k', 'k.id', 'm.actor_api_key_id')
       .where({ 'm.org_id': orgId, 'm.product_id': id })
-      .select('m.*', 'u.name as actor_name')
+      .select('m.*', 'u.name as actor_name', 'k.name as key_name')
       .orderBy('m.id', 'desc');
     res.json(await paginate<MovementRow, StockMovementDto>(query, { ...q, map: toMovementDto }));
   });

@@ -55,9 +55,9 @@ export function bullJobSink(connection: Redis): JobSink & { close(): Promise<voi
       });
     },
     async runExport(job) {
-      // One job per export; a crashed worker leaves it "running" and the export is retried.
+      // No jobId: BullMQ silently ignores an id it still remembers, and export ids start again
+      // at 1 when the database is reset while Redis isn't.
       await exports.add('export', job, {
-        jobId: `export-${job.exportId}`,
         attempts: 2,
         backoff: { type: 'fixed', delay: 5_000 },
         removeOnComplete: 1000,

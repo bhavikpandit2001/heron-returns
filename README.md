@@ -48,6 +48,31 @@ Demo sign-ins at <http://localhost:8080>, password `heron-demo-2026` for all of 
 
 Each user sees only their own organisation's data.
 
+### Who can do what
+
+| Action | Admin | Agent | Warehouse |
+|---|:---:|:---:|:---:|
+| See returns | All | All | From Approved onwards |
+| Upload forms, correct values, submit for approval | ✅ | ✅ | ❌ |
+| Approve, put on hold or reject¹ | ✅ | ✅ | ❌ |
+| Reassign approvers | ✅ | ❌ | ❌ |
+| Receive parcels and record inspections | ❌ | ❌ | ✅ |
+| Record refunds² | ✅ | ❌ | ❌ |
+| Add and edit customers, enter an address | ✅ | ✅ | ❌ |
+| View a saved customer address | ✅ | ❌ | ❌ |
+| See products, stock levels and movement history | ✅ | ✅ | ✅ |
+| Adjust stock | ✅ | ❌ | ✅ |
+| Add and edit products | ✅ | ❌ | ❌ |
+| Export the return list to CSV | ✅ | ✅ | ❌ |
+| Approval rules, users, API keys, webhooks, reports, reading failures, audit history, settings | ✅ | ❌ | ❌ |
+
+¹ Only the return's chosen approvers, and never the person who submitted it.<br>
+² Partner systems can also record refunds, with a read and write API key.
+
+Admins assign roles on the **Users** page. The API enforces these permissions on every request;
+the web app only hides what a role can't use. They're defined in
+[`packages/shared/src/permissions.ts`](packages/shared/src/permissions.ts).
+
 ## Large data (200,000 returns)
 
 After the seed above, load 200,000 more returns into the first organisation, Northwind Retail:

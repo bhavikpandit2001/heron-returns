@@ -375,6 +375,13 @@ describe.skipIf(!hasDb)('Phase 5: API keys, public API, webhooks and email (MySQ
       expect((await api(keys.ro).get('/api/v1/products/NOPE/stock')).status).toBe(404);
       const movement = await db('stock_movements').where({ id: shipped.body.movement_id }).first();
       expect(movement).toMatchObject({ actor_type: 'api_key', type: 'shipment' });
+      // The product page names the key, for every role.
+      const key = await db('api_keys').where({ id: movement.actor_api_key_id }).first('name');
+      const history = await s.warehouse.get(`/api/products/${movement.product_id}/movements`);
+      expect(history.body.items[0].actor).toMatchObject({
+        type: 'api_key',
+        name: `API key "${key.name}"`,
+      });
     });
 
     it('publishes an OpenAPI 3.1 description and the docs page', async () => {
