@@ -1,6 +1,6 @@
 import { createTheme, type MantineColorsTuple } from '@mantine/core';
 
-// Teal, #1f6f78 at index 6.
+// Teal from the UI mockup (docs/ui/heron-returns-ui.html), #1f6f78 at index 6.
 const heron: MantineColorsTuple = [
   '#e6f4f5',
   '#cfe3e5',

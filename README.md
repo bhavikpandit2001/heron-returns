@@ -122,6 +122,7 @@ mysql 8.4    redis 7     s3 (SeaweedFS)      worker (BullMQ, same image as api)
 | `apps/web` | React 19 + Vite + Redux Toolkit (RTK Query) |
 | `packages/shared` | Types, enums and role permissions shared by api and web |
 | `infra/` | nginx configs, test image |
+| `docs/` | Scope, roadmap, phase plans and status, UI mockup |
 
 Each response carries an `X-Instance` header naming the API container that served it.
 
@@ -245,12 +246,14 @@ list took over a second.
     own words; and missing values, which stay empty with confidence 0.
   - **Doesn't cope with:** scans and photos, two columns of fields side by side, item tables with
     neither a heading nor SKUs, and currencies without two decimals.
+  - Full list: [docs/phases/phase-2-returns-extraction.md](docs/phases/phase-2-returns-extraction.md).
 - **PDF preview:** streamed through the API rather than a presigned S3 link, so the browser
   never needs to reach the storage service and the same access checks apply.
 - **Approval rules:** conditions are stored with their rule and validated by one shared
   schema; the rule that decided is kept on the return as a snapshot, so later edits don't
   rewrite history. Approvers are fixed when the return is submitted (the rule's group minus
-  the submitter); an Admin can reassign them.
+  the submitter); an Admin can reassign them. Details:
+  [docs/phases/phase-3-workflow-rules.md](docs/phases/phase-3-workflow-rules.md).
 - **Transactions** run at READ COMMITTED. With MySQL's default, two returns submitted at the same
   moment could deadlock on gaps between rows; changes lock the rows they read instead.
 - **Dates:** the return window uses the date in the customer's timezone and the refund
@@ -261,7 +264,7 @@ list took over a second.
   the other; the worker publishes through Redis too. Events are sent only after the database
   change commits and carry ids, not data: browsers refetch, so the same access rules apply.
   An open return with unsaved edits is never refreshed under the user: a banner offers to
-  reload instead.
+  reload instead. Details: [docs/phases/phase-4-list-realtime.md](docs/phases/phase-4-list-realtime.md).
 - **Public API:** JSON is snake_case, as partner APIs usually are; the app's own API is
   camelCase. The rate limit is a fixed one-minute window per key rather than a sliding one.
   An API key acts with Admin visibility within its organisation.
@@ -278,7 +281,7 @@ list took over a second.
 - **Reports:** months follow the organisation's timezone (worked out in code, so clock changes
   are right and MySQL needs no timezone tables). Values are totalled per currency, never
   converted. A new refund deadline K applies only to parcels received afterwards; due dates
-  already set stay.
+  already set stay. Details: [docs/phases/phase-6-admin-features.md](docs/phases/phase-6-admin-features.md).
 - **CSV export:** a background job streams rows from MySQL into a multipart S3 upload, so memory
   stays flat (200,000 rows, 54 MB: about 10 s). The file matches the list as filtered when
   asked, is downloaded through the API like PDFs, and neutralises spreadsheet formulas. Each

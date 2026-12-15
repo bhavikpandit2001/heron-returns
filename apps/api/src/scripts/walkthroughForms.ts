@@ -4,7 +4,7 @@ import { addDays, dateInZone } from '../core/dates.js';
 import { returnFormPdf } from '../db/simplePdf.js';
 
 /**
- * Writes the return forms for testing every workflow path by hand, with delivery dates counted
+ * Writes the return forms used by docs/testing/walkthrough.md, with delivery dates counted
  * back from today (so the 30-day return window behaves the same whenever you run it).
  * SKUs and customer names match the products and customers the walkthrough creates.
  *
