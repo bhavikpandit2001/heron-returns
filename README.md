@@ -287,6 +287,18 @@ list took over a second.
   asked, is downloaded through the API like PDFs, and neutralises spreadsheet formulas. Each
   person sees only their own exports.
 
+### AI tools
+
+I built this project with the help of Claude Code, which wrote much of the code, tests and
+documentation under my direction.
+
+- **My decisions:** Redux Toolkit for the frontend state, Knex for database access, the order
+  of the build phases, and what to leave out.
+- **How the work was checked:** automated tests against real MySQL, Redis and object storage,
+  a manual walkthrough of each role, and a fresh-clone run on Ubuntu with only Docker.
+- **An example of a bug found this way:** CSV exports could wait forever after a database
+  reset, because Redis still remembered the old job ids. It's fixed and covered by a test.
+
 ## Local development (optional, needs Node 24)
 
 Not needed to run or review the app: everything above uses Docker only.
