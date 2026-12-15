@@ -16,13 +16,13 @@
 - **Optional extras (pick by remaining time):** rule preview · webhook delivery log + redeliver · processing failures view · `/metrics` (prom-client) · comments with @mentions
 
 ## Tasks
-- [ ] Final seed + large seed + timing
-- [ ] Index tuning with EXPLAIN evidence
-- [ ] Cross-tenant test sweep
-- [ ] README + Notes
+- [x] Final seed + large seed + timing (107 s and 223 s in two native runs; also loaded in Docker on the Linux PC)
+- [x] Index tuning with EXPLAIN evidence (list p95 from over 1 s to 27–161 ms; text search about 0.5 s; see README Notes)
+- [x] Cross-tenant test sweep (`tenancy.int.test.ts`)
+- [x] README + Notes
 - [ ] Fresh-clone test on Ubuntu 24.04 + Docker only
 - [ ] Deferred Docker checks for Phases 0–6: `docker compose up` boots cleanly and `docker compose run --rm test` passes (development used native MySQL/Memurai/SeaweedFS)
-- [ ] Optional extras (record which ones in PHASE_STATUS)
+- [x] Optional extras: rule preview, reading failures view (webhook log came with Phase 5)
 - [ ] Include AI session prompts/transcripts (optional)
 
 ## Acceptance / tests
@@ -32,3 +32,13 @@
 
 ## Deliverables
 Submission-ready repository.
+
+## Found while hardening
+- **Deadlocks under load:** 10 of 12 returns submitted at the same moment failed with 500, and so did organisations adding rules at once (it also showed up as a rare test failure). Cause: gap locks at REPEATABLE READ. Fixed with READ COMMITTED and a lock on the organisation while numbering a rule; covered by `phase7.int.test.ts`.
+- Submitters weren't emailed when a rule rejected automatically, and the Admin who emptied the stock was left out of the out-of-stock email. Both fixed.
+- Swagger UI sent its own files to https when opened by IP address over HTTP. Fixed.
+
+## Docker (Linux PC, reported by the user, 2026-12-15, before the fixes above)
+- Fresh clone, `docker compose up -d --build`: all services up, `setup` exited; `/readyz` answered 200 from both api1 and api2.
+- Demo seed and 200,000-return seed completed. Web tests 9/9.
+- Still to confirm: the API suite's totals in Docker, uploading a form in the browser, and a run of the latest commit.

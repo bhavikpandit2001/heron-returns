@@ -84,6 +84,8 @@ describe('App API documentation', () => {
     const page = await request(app).get('/api/docs/');
     expect(page.status).toBe(200);
     expect(page.text).toContain('swagger-ui');
+    // Over HTTP, this would break the page when it's opened by IP address.
+    expect(page.headers['content-security-policy']).not.toContain('upgrade-insecure-requests');
     const init = await request(app).get('/api/docs/swagger-ui-init.js');
     expect(init.text).toContain('/api/v1/openapi.json');
     expect(init.text).toContain('/api/openapi.json');

@@ -112,7 +112,6 @@ export async function applyStockMovement(
       productId: input.productId,
       sku: product.sku,
       name: product.name,
-      actorUserId: input.actor.type === 'user' ? input.actor.userId : null,
     });
   }
   return { movementId: Number(movementId), stockBefore, stockAfter };

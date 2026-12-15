@@ -618,5 +618,34 @@ describe.skipIf(!hasDb)('Phase 5: API keys, public API, webhooks and email (MySQ
       });
       expect(recorded.emails[0]!.text).toContain(`https://heron.example/products/${ids.speaker}`);
     });
+
+    it('includes the Admin whose own adjustment emptied the stock', async () => {
+      const bowl = await s.admin.get(`/api/products/${ids.bowl}`);
+      const res = await s.admin.post(`/api/products/${ids.bowl}/adjustments`, {
+        delta: -bowl.body.stock,
+        reason: 'Stock count',
+      });
+      expect(res.status, res.text).toBe(201);
+      expect(recorded.emails.map((m) => [m.to, m.subject])).toEqual([
+        [[org.users.admin.email], 'Out of stock: HM-5 Bowl'],
+      ]);
+    });
+
+    it('tells the submitter when a rule rejects their return automatically', async () => {
+      const rule = await s.admin.post('/api/rules', {
+        name: 'No change of mind',
+        conditions: [{ field: 'reason', operator: 'eq', value: 'changed_mind' }],
+        outcome: { type: 'reject', rejectReason: 'We only take back faulty items.' },
+      });
+      expect(rule.status, rule.text).toBe(201);
+      const id = await makeReturn({ reason: 'changed_mind' });
+      recorded.emails.length = 0;
+      const r = await s.agent.post(`/api/returns/${id}/submit`, {});
+      expect(r.body.state, r.text).toBe('rejected');
+      expect(recorded.emails).toHaveLength(1);
+      expect(recorded.emails[0]).toMatchObject({ to: [org.users.agent.email] });
+      expect(recorded.emails[0]!.subject).toMatch(/^Rejected: Return #/);
+      expect(recorded.emails[0]!.text).toContain('Reason: We only take back faulty items.');
+    });
   });
 });

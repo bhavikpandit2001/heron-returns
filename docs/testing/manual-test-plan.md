@@ -13,6 +13,7 @@ re-run the earlier sections before marking a phase ✅ (quick regression).
 | 4 List & live updates | 14, 15 |
 | 5 Integrations | 16, 17, 18 |
 | 6 Admin features | 19, 20, 21, 22 |
+| 7 Scale & submission | 23 |
 
 ## Before you start
 
@@ -305,7 +306,7 @@ delivery on <http://localhost:4005/hook>).
 | 20.3 | Sign in as another user and open **My exports** | The first user's export isn't there; its download address answers 404 |
 | 20.4 | Start a 4th export while 3 are still waiting (e.g. stop the worker first) | "You already have 3 exports in progress" |
 | 20.5 | Warehouse user | No Export CSV button |
-| 20.6 | Big export: `npm run seed:bulk -w @heron/api -- 200000`, sign in as `bulk-admin@bulk.test`, Export CSV with no filters | The progress bar moves; Ready in about 10 seconds; the file has 200,001 lines; the worker's memory stays flat (Task Manager) |
+| 20.6 | Big export: `npm run seed:large -w @heron/api` (adds 200,000 returns to Northwind), sign in as `admin@northwind.test`, Export CSV with no filters | The progress bar moves; Ready in about 10 seconds; the file has a line per return plus a heading; the worker's memory stays flat (Task Manager) |
 
 ## 21. Audit history (`admin@northwind.test`)
 
@@ -328,3 +329,16 @@ delivery on <http://localhost:4005/hook>).
 | 22.4 | Change K from 14 to 7, then mark a parcel received | Its refund due date is 7 days after receipt; returns received earlier keep their due dates |
 | 22.5 | Audit history, What → Organisation | "Settings changed" with the old and new values |
 | 22.6 | Put the settings back | Saved; a second Save with nothing changed is disabled |
+
+## 23. Reading failures, rule preview and scale
+
+| # | Steps | Expected |
+|---|---|---|
+| 23.1 | As an Agent, upload walkthrough form 07 (cut short), then open **Reading failures** as an Admin | The return is listed with the file, who uploaded it and why it failed |
+| 23.2 | **Try reading again** | "Return #… is being read again"; it fails again and the attempts go up |
+| 23.3 | As an Agent, open `/reading-failures` | Not allowed |
+| 23.4 | **Approval rules** → Edit a rule → **Preview on recent returns** | How many recent returns it matches, which it would decide, and which a rule above gets first. Nothing is saved |
+| 23.5 | As an Admin, adjust a product's stock to zero | Every Admin gets the out-of-stock email, including you |
+| 23.6 | Submit a return that a "reject automatically" rule matches | The submitter gets a "Rejected" email with the rule's reason |
+| 23.7 | After the large seed, open Returns as Admin and as Warehouse; go to the last page | Pages open without a noticeable wait |
+| 23.8 | Open `/api/docs` using the machine's IP address instead of `localhost` | Swagger loads |

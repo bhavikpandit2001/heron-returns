@@ -21,13 +21,7 @@ import { diff, recordAudit } from '../audit/audit.js';
 import { notifyReturnChanged } from '../realtime/notify.js';
 import { checkPdf, createReturnFromPdf } from './createReturn.js';
 import type { ExtractionQueue } from './extractionQueue.js';
-import {
-  listReturnsQuery,
-  loadReturn,
-  toSummary,
-  visibleReturns,
-  type ReturnRow,
-} from './returns.repo.js';
+import { loadReturn, pageOfReturns, toSummary, visibleReturns } from './returns.repo.js';
 import type { DocumentStorage } from './storage.js';
 
 /** Values can be corrected while the agent prepares the return, or fixes it after "on hold". */
@@ -86,13 +80,13 @@ export function returnsRouter(deps: {
     const q = parse(returnListQuerySchema, req.query);
     const at = now();
     const org = await db('organisations').where({ id: auth.orgId }).first('timezone');
-    const query = listReturnsQuery(db, auth, q, org, at);
-    res.json(
-      await paginate<ReturnRow, ReturnType<typeof toSummary>>(query, {
-        ...q,
-        map: (r) => toSummary(r, at),
-      }),
-    );
+    const { rows, total } = await pageOfReturns(db, auth, q, org, at);
+    res.json({
+      items: rows.map((r) => toSummary(r, at)),
+      page: q.page,
+      pageSize: q.pageSize,
+      total,
+    });
   });
 
   /** Returns whose form couldn't be read, newest first (Admins). */

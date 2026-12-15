@@ -61,7 +61,17 @@ export function createApp(opts: AppOptions): Express {
 
   app.disable('x-powered-by');
   app.set('trust proxy', opts.trustProxy ?? 1);
-  app.use(helmet());
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          // Over plain HTTP this would send the Swagger page's own files to https:// when it
+          // is opened by IP address (browsers only exempt localhost).
+          upgradeInsecureRequests: opts.cookieSecure ? [] : null,
+        },
+      },
+    }),
+  );
 
   // Tells which API container answered: proves the load balancer spreads requests.
   app.use((_req, res, next) => {

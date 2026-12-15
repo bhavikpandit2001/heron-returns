@@ -6,7 +6,7 @@ import { afterCommit } from '../realtime/notify.js';
 /**
  * The emails of brief §13. Each is worked out inside the change's transaction (who gets it,
  * what it says) and queued once that commits; the worker sends it over SMTP with retries.
- * Nobody is emailed about something they just did themselves.
+ * An Admin who passes a return to themselves isn't asked by email to approve it.
  */
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -95,19 +95,18 @@ export async function emailApprovers(
   }
 }
 
-/** The person who submitted the return, when it is rejected or put on hold. */
+/** The person who submitted the return, when an approver or a rule rejects it or it's put on hold. */
 export async function emailSubmitter(
   trx: Knex.Transaction,
   opts: {
     orgId: number;
     returnId: number;
     submitterId: number | null;
-    actorUserId: number | null;
     outcome: 'rejected' | 'on_hold';
     text: string;
   },
 ) {
-  if (!opts.submitterId || opts.submitterId === opts.actorUserId) return;
+  if (!opts.submitterId) return;
   const user = await trx('users')
     .where({ id: opts.submitterId, org_id: opts.orgId, is_active: true })
     .first('email', 'name');
@@ -132,16 +131,13 @@ export async function emailSubmitter(
   );
 }
 
-/** Every Admin, when a product's stock reaches zero. */
+/** Every Admin, when a product's stock reaches zero (also the one who adjusted it). */
 export async function emailOutOfStock(
   trx: Knex.Transaction,
-  opts: { orgId: number; productId: number; sku: string; name: string; actorUserId: number | null },
+  opts: { orgId: number; productId: number; sku: string; name: string },
 ) {
   const admins = await trx('users')
     .where({ org_id: opts.orgId, role: 'admin', is_active: true })
-    .modify((q) => {
-      if (opts.actorUserId) q.whereNot('id', opts.actorUserId);
-    })
     .select('email', 'name');
   for (const a of admins) {
     send(

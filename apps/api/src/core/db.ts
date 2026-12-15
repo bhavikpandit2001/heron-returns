@@ -23,7 +23,22 @@ export function knexConfig(e: Env): Knex.Config {
         return field.type === 'DATE' ? field.string() : next();
       },
     } satisfies ConnectionOptions as Knex.MySql2ConnectionConfig,
-    pool: { min: 0, max: e.DB_POOL_MAX },
+    pool: {
+      min: 0,
+      max: e.DB_POOL_MAX,
+      // MySQL's default, REPEATABLE READ, also locks the gaps between rows: deleting a return's
+      // (zero) approvers and adding new ones would deadlock with another return submitted at
+      // the same moment. Changes here lock the rows they read (FOR UPDATE) and check versions,
+      // so they don't need gap locks.
+      afterCreate(
+        conn: { query(sql: string, cb: (err: Error | null) => void): void },
+        done: (err: Error | null, conn: unknown) => void,
+      ) {
+        conn.query('SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED', (err) =>
+          done(err, conn),
+        );
+      },
+    },
   };
 }
 

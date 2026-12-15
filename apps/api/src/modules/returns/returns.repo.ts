@@ -91,18 +91,67 @@ const SORT_COLUMNS = {
   due: 'returns.refund_due_date',
 } as const;
 
-/**
- * The return list for one viewer: role visibility, filters and sort. Overdue is decided in
- * SQL against today's date in the organisation's timezone, so it pages correctly.
- */
-export function listReturnsQuery(
+type ListArgs = [
   db: Knex,
   viewer: Viewer & { orgId: number; timezone: string },
   q: ReturnListQuery,
   org: { timezone: string },
   now: Date,
-) {
-  const query = selectReturn(visibleReturns(db, viewer.orgId, viewer.role));
+];
+
+/** The whole filtered, sorted list with every column (the CSV export streams it). */
+export function listReturnsQuery(...args: ListArgs) {
+  return selectReturn(filteredReturns(...args));
+}
+
+/**
+ * One page of the list. Finds the page's ids from an index first and loads only those rows
+ * with their joins; the count joins nothing it doesn't need. At 200,000 returns, joining
+ * before limiting or counting took over a second.
+ */
+export async function pageOfReturns(
+  ...args: ListArgs
+): Promise<{ rows: ReturnRow[]; total: number }> {
+  const [db, viewer, q] = args;
+  const matching = filteredReturns(...args);
+  // Search also looks at the linked customer's name.
+  if (q.search) matching.leftJoin('customers', 'customers.id', 'returns.customer_id');
+  const countQuery = matching.clone().clearOrder().count<{ total: number }[]>({ total: '*' });
+  // With only states to check, this index answers the count alone; MySQL tends to pick another
+  // and read every row.
+  const others = { ...q, state: 0, sort: 0, page: 0, pageSize: 0, createdFrom: 0, createdTo: 0 };
+  const byStateOnly = Object.values(others).every((v) => !v);
+  if (byStateOnly && (q.state?.length || viewer.role === 'warehouse')) {
+    countQuery.hintComment('INDEX(returns returns_org_id_state_created_at_index)');
+  }
+  const [ids, [count]] = await Promise.all([
+    matching
+      .clone()
+      .limit(q.pageSize)
+      .offset((q.page - 1) * q.pageSize)
+      .pluck('returns.id') as Promise<number[]>,
+    countQuery,
+  ]);
+  const found = ids.length
+    ? ((await selectReturn(visibleReturns(db, viewer.orgId, viewer.role)).whereIn(
+        'returns.id',
+        ids,
+      )) as ReturnRow[])
+    : [];
+  const byId = new Map(found.map((r) => [Number(r.id), r]));
+  return {
+    rows: ids.flatMap((id) => byId.get(Number(id)) ?? []),
+    total: Number(count?.total ?? 0),
+  };
+}
+
+/**
+ * The return list for one viewer: role visibility, filters and sort. Overdue is decided in
+ * SQL against today's date in the organisation's timezone, so it pages correctly.
+ * A search needs `customers` joined by the caller.
+ */
+function filteredReturns(...[db, viewer, q, org, now]: ListArgs) {
+  const query = visibleReturns(db, viewer.orgId, viewer.role);
   if (q.state?.length) query.whereIn('returns.state', q.state);
   if (q.reason?.length) query.whereIn('returns.reason', q.reason);
   if (q.priority) query.where('returns.priority', q.priority);
@@ -118,21 +167,19 @@ export function listReturnsQuery(
   }
   if (q.approverId) {
     const userId = q.approverId;
-    query.where((w) =>
-      w
-        .whereExists((e) =>
-          e
-            .from('return_approvers')
-            .whereRaw('return_approvers.return_id = returns.id')
-            .where('return_approvers.user_id', userId),
-        )
-        .orWhereExists((e) =>
-          e
-            .from('return_approvals')
-            .whereRaw('return_approvals.return_id = returns.id')
-            .where('return_approvals.user_id', userId),
-        ),
-    );
+    // Asked to approve or already decided. Starts from the person's own rows: checking every
+    // return of the organisation instead took a second at 200,000.
+    const involved = db
+      .from('return_approvers')
+      .where({ org_id: viewer.orgId, user_id: userId })
+      .select('return_id')
+      .union((u) =>
+        u
+          .from('return_approvals')
+          .where({ org_id: viewer.orgId, user_id: userId })
+          .select('return_id'),
+      );
+    query.join(involved.as('involved'), 'involved.return_id', 'returns.id');
   }
   if (q.awaitingMe) {
     // Pending, the viewer is an approver, didn't submit it and hasn't decided this round.
@@ -182,11 +229,11 @@ export function listReturnsQuery(
 
   const desc = q.sort.startsWith('-');
   const column = SORT_COLUMNS[q.sort.replace('-', '') as keyof typeof SORT_COLUMNS];
-  // Empty values last in both directions; the id keeps the order stable between pages.
-  query
-    .orderByRaw('?? IS NULL', [column])
-    .orderBy(column, desc ? 'desc' : 'asc')
-    .orderBy('returns.id', desc ? 'desc' : 'asc');
+  // Empty values last in both directions. MySQL already puts them last when descending, and
+  // asking anyway would stop it reading the order from an index. The id keeps the order
+  // stable between pages.
+  if (!desc && column !== SORT_COLUMNS.created) query.orderByRaw('?? IS NULL', [column]);
+  query.orderBy(column, desc ? 'desc' : 'asc').orderBy('returns.id', desc ? 'desc' : 'asc');
   return query;
 }
 

@@ -20,7 +20,7 @@
 - [x] Audit query endpoint + UI
 - [x] Settings endpoint + UI
 - [x] Charts
-- [x] `seed:bulk` script (200k returns in a separate organisation) and a measured 200k export
+- [x] `seed:bulk` script (200k returns in a separate organisation; replaced by `seed:large` in Phase 7) and a measured 200k export
 
 ## Acceptance / tests
 - Report numbers match hand-computed values on a fixture dataset

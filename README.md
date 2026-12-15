@@ -5,8 +5,6 @@ system reads them, approval rules decide who must approve, the warehouse receive
 parcels, stock is restocked and admins record refunds. Partners integrate through a public API
 and webhooks.
 
-> **Status:** Phase 0 (foundations). See [`docs/PHASE_STATUS.md`](docs/PHASE_STATUS.md).
-
 ## Requirements
 
 Docker Engine 27+ and Docker Compose v2. Nothing else (no Node, no make).
@@ -50,12 +48,17 @@ Demo sign-ins at <http://localhost:8080>, password `heron-demo-2026` for all of 
 
 Each user sees only their own organisation's data.
 
-To try exports and reports at scale, add a third organisation, Bulk Test Co, with 200,000
-returns (about a minute; sign in as `bulk-admin@bulk.test`):
+## Large data (200,000 returns)
+
+After the seed above, load 200,000 more returns into the first organisation, Northwind Retail:
 
 ```bash
-docker compose run --rm setup node dist/scripts/seedBulk.js 200000
+docker compose run --rm setup node dist/scripts/seedLarge.js
 ```
+
+It prints its progress and the total time: 2 to 4 minutes on the development machine. Each
+return has items, its form, approvals and history; older ones are finished, recent ones are in
+every state and some refunds are overdue. Running it again adds nothing.
 
 ## Tests
 
@@ -64,9 +67,10 @@ docker compose run --rm test
 ```
 
 Runs the API and web test suites inside Docker, against the real MySQL, Redis and object
-storage from the stack.
+storage from the stack. They use their own database, so the demo data isn't touched. Each suite
+prints its own totals: the API's come first, the web app's last.
 
-## Stop / reset
+## Stop / reset (when you're done)
 
 ```bash
 docker compose down          # stop, keep data
@@ -124,7 +128,11 @@ works (the page adds the CSRF header). Requests are described from the Zod schem
 validate them, responses from the shared TypeScript types (`npm run docs:types -w @heron/api`
 regenerates them; a test fails if they're stale, or if a route isn't documented).
 
-1. Sign in as `admin@northwind.test`, open **API keys** and create a key. It's shown once.
+**Getting an API key for each organisation:** no keys are seeded, because a key is only stored
+as a hash and shown once, when it's created.
+
+1. Sign in as that organisation's Admin (`admin@northwind.test` or `admin@bluepeak.test`), open
+   **API keys** and create a key. Copy it then; it isn't shown again.
 2. Call the API with it:
 
    ```bash
@@ -150,7 +158,113 @@ webhook's secret. A delivery that doesn't get a 2xx within 10 s is retried after
 5 min, 30 min, 2 h and 6 h; the delivery log shows each one and can send it again.
 `npm run webhook-receiver -w @heron/api` runs a small receiver that checks signatures.
 
+## Notes
+
+### What I prioritised
+
+1. **Correctness when people work at the same time:** stock that can't go below zero, approvals
+   by different people, no silent overwrites, and the same behaviour across both API containers.
+2. **Keeping organisations apart:** every query is limited to the signed-in organisation. A test
+   calls every app endpoint that takes an id with another organisation's id and expects 404, and
+   every endpoint with each role that isn't allowed and expects 403.
+3. **The rules that are easy to get wrong:** days counted in the customer's or the
+   organisation's timezone, and rule order.
+4. **Speed at 200,000 returns.**
+
+From the optional list: previewing a draft rule, the webhook delivery log with resend, and the
+admin view of reading failures.
+
+### What I left out
+
+- A metrics endpoint, and comments with @mentions.
+- Password reset and changing your own password by email: an Admin manages users.
+- OCR and the form layouts listed under "Return-form reader" below.
+
+### Known limits
+
+- Searching the list by text takes about half a second at 200,000 returns, and a year of reports
+  about 2 seconds: the search matches anywhere in the text, which no ordinary index helps with.
+- If a rule needs more approvals than there are people left to give them (two Admins required,
+  and one of the two submitted the return), the return says so and an Admin reassigns it.
+- Secrets in `docker-compose.yml` are for local use. The API and worker log a warning when they
+  run with them.
+
+### Speed at 200,000 returns
+
+Measured on the development machine (Windows, MySQL 8.4, without Docker), 25 per page, 40
+requests each, 95th percentile:
+
+| List | Time |
+|---|---|
+| No filter, newest first | 27 ms |
+| Warehouse user's list | 52 ms |
+| Several states | 62 ms |
+| Overdue | 65 ms |
+| By approver | 161 ms |
+| Last page (8,000) | 41 ms |
+
+A page first finds its ids from an index, then loads just those rows; before that, the plain
+list took over a second.
+
+### Decisions
+
+- **Object storage:** the brief suggests MinIO or LocalStack. MinIO no longer publishes
+  public Docker images and LocalStack's current image needs an auth token, so the stack uses
+  SeaweedFS, which is S3-compatible. The code talks to it only through the AWS SDK.
+- **Return-form reader:** runs locally in the worker (pdfjs, no external services), tested with
+  the 3 samples and 15 generated variants. Each value gets a confidence score, raised or lowered
+  by cross-checks such as items against the total.
+  - **Copes with:** many labels for each field ("Order #", "Delivered", "Return reason",
+    "Order value"), also with the value on the next line; dates such as `2026-10-01`,
+    `1 Oct 2026`, `Oct 1, 2026` and `01/10/2026`; `GBP 77.00`, `£77.00` and `1.249,00 €`; item
+    tables with extra columns, wrapped descriptions and page breaks; reasons in the customer's
+    own words; and missing values, which stay empty with confidence 0.
+  - **Doesn't cope with:** scans and photos, two columns of fields side by side, item tables with
+    neither a heading nor SKUs, and currencies without two decimals.
+  - Full list: [docs/phases/phase-2-returns-extraction.md](docs/phases/phase-2-returns-extraction.md).
+- **PDF preview:** streamed through the API rather than a presigned S3 link, so the browser
+  never needs to reach the storage service and the same access checks apply.
+- **Approval rules:** conditions are stored with their rule and validated by one shared
+  schema; the rule that decided is kept on the return as a snapshot, so later edits don't
+  rewrite history. Approvers are fixed when the return is submitted (the rule's group minus
+  the submitter); an Admin can reassign them. Details:
+  [docs/phases/phase-3-workflow-rules.md](docs/phases/phase-3-workflow-rules.md).
+- **Transactions** run at READ COMMITTED. With MySQL's default, two returns submitted at the same
+  moment could deadlock on gaps between rows; changes lock the rows they read instead.
+- **Dates:** the return window uses the date in the customer's timezone and the refund
+  deadline the date in the organisation's timezone; all day counting is on calendar dates, so
+  clock changes can't move a deadline.
+- **Live updates:** Socket.IO on each API container (websocket only, so no sticky sessions),
+  with the Redis adapter so a change made through one container reaches people connected to
+  the other; the worker publishes through Redis too. Events are sent only after the database
+  change commits and carry ids, not data: browsers refetch, so the same access rules apply.
+  An open return with unsaved edits is never refreshed under the user: a banner offers to
+  reload instead. Details: [docs/phases/phase-4-list-realtime.md](docs/phases/phase-4-list-realtime.md).
+- **Public API:** JSON is snake_case, as partner APIs usually are; the app's own API is
+  camelCase. The rate limit is a fixed one-minute window per key rather than a sliding one.
+  An API key acts with Admin visibility within its organisation.
+- **Webhooks:** written to an outbox in the same transaction as the change, so a rolled-back
+  change sends nothing and a committed one is never lost; a sweeper re-queues deliveries
+  whose job went missing. The signature covers a timestamp as well as the body so old
+  deliveries can't be replayed. Secrets are stored encrypted, because they're needed to sign.
+  Calls to private and local addresses are refused unless `WEBHOOK_ALLOW_PRIVATE_URLS=true`
+  (on in the Compose file so a local receiver works; turn it off in production). The address
+  is checked when sending, so a DNS-rebinding race isn't fully closed.
+- **Emails** are queued after the change commits rather than through the outbox: if Redis is
+  down at that moment the email is lost (and logged). A submitter
+  is also told when a rule rejects their return automatically.
+- **Reports:** months follow the organisation's timezone (worked out in code, so clock changes
+  are right and MySQL needs no timezone tables). Values are totalled per currency, never
+  converted. A new refund deadline K applies only to parcels received afterwards; due dates
+  already set stay. Details: [docs/phases/phase-6-admin-features.md](docs/phases/phase-6-admin-features.md).
+- **CSV export:** a background job streams rows from MySQL into a multipart S3 upload, so memory
+  stays flat (200,000 rows, 54 MB: about 10 s). The file matches the list as filtered when
+  asked, is downloaded through the API like PDFs, and neutralises spreadsheet formulas. Each
+  person sees only their own exports.
+
 ## Local development (optional, needs Node 24)
+
+Not needed to run or review the app: everything above uses Docker only.
 
 ```bash
 npm install
@@ -198,54 +312,3 @@ Integration tests run with the `dev.env` settings plus `NODE_ENV=test DB_NAME=he
 `npm run db:reset -w @heron/api` rebuilds the database with fresh demo data.
 `npm run fixtures -w @heron/api` writes the 15 test return forms to `apps/api/test/fixtures/pdfs/`
 for uploading by hand.
-
-## Notes
-
-Work in progress. This section will cover priorities, what was left out, and what the
-return-form reader copes with.
-
-- **Object storage:** the brief suggests MinIO or LocalStack. MinIO no longer publishes
-  public Docker images and LocalStack's current image needs an auth token, so the stack uses
-  SeaweedFS, which is S3-compatible. The code talks to it only through the AWS SDK.
-- **Return-form reader:** runs locally in the worker (pdfjs, no external services). It reads
-  labelled fields, several date and money formats, and item tables with right-aligned numbers,
-  extra columns and page breaks; each value gets a confidence score and cross-checks
-  (items vs total) raise or lower it. Full list of what it copes with and what it doesn't:
-  [docs/phases/phase-2-returns-extraction.md](docs/phases/phase-2-returns-extraction.md).
-- **PDF preview:** streamed through the API rather than a presigned S3 link, so the browser
-  never needs to reach the storage service and the same access checks apply.
-- **Approval rules:** conditions are stored with their rule and validated by one shared
-  schema; the rule that decided is kept on the return as a snapshot, so later edits don't
-  rewrite history. Approvers are fixed when the return is submitted (the rule's group minus
-  the submitter); an Admin can reassign them. Details:
-  [docs/phases/phase-3-workflow-rules.md](docs/phases/phase-3-workflow-rules.md).
-- **Dates:** the return window uses the date in the customer's timezone and the refund
-  deadline the date in the organisation's timezone; all day counting is on calendar dates, so
-  clock changes can't move a deadline.
-- **Live updates:** Socket.IO on each API container (websocket only, so no sticky sessions),
-  with the Redis adapter so a change made through one container reaches people connected to
-  the other; the worker publishes through Redis too. Events are sent only after the database
-  change commits and carry ids, not data: browsers refetch, so the same access rules apply.
-  An open return with unsaved edits is never refreshed under the user: a banner offers to
-  reload instead. Details: [docs/phases/phase-4-list-realtime.md](docs/phases/phase-4-list-realtime.md).
-- **Public API:** JSON is snake_case, as partner APIs usually are; the app's own API is
-  camelCase. The rate limit is a fixed one-minute window per key rather than a sliding one.
-  An API key acts with Admin visibility within its organisation.
-- **Webhooks:** written to an outbox in the same transaction as the change, so a rolled-back
-  change sends nothing and a committed one is never lost; a sweeper re-queues deliveries
-  whose job went missing. The signature covers a timestamp as well as the body so old
-  deliveries can't be replayed. Secrets are stored encrypted, because they're needed to sign.
-  Calls to private and local addresses are refused unless `WEBHOOK_ALLOW_PRIVATE_URLS=true`
-  (on in the Compose file so a local receiver works; turn it off in production). The address
-  is checked when sending, so a DNS-rebinding race isn't fully closed.
-- **Emails** are queued after the change commits rather than through the outbox: if Redis is
-  down at that moment the email is lost (and logged). Nobody is emailed about their own action.
-- **Reports:** months follow the organisation's timezone (worked out in code, so clock changes
-  are right and MySQL needs no timezone tables). Values are totalled per currency, never
-  converted. A new refund deadline K applies only to parcels received afterwards; due dates
-  already set stay. Details: [docs/phases/phase-6-admin-features.md](docs/phases/phase-6-admin-features.md).
-- **CSV export:** a background job streams rows from MySQL into a multipart S3 upload, so memory
-  stays flat (200,000 rows, 54 MB: about 10 s). The file matches the list as filtered when
-  asked, is downloaded through the API like PDFs, and neutralises spreadsheet formulas. Each
-  person sees only their own exports.
-

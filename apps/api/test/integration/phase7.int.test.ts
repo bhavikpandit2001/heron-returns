@@ -255,3 +255,88 @@ describe.skipIf(!hasDb)('Phase 7: rule preview (MySQL)', () => {
     });
   });
 });
+
+describe.skipIf(!hasDb)('Phase 7: work at the same moment (MySQL)', () => {
+  let db: Knex;
+  let app: ReturnType<typeof testApp>;
+
+  beforeAll(() => {
+    db = testDb();
+    app = testApp({ db });
+  });
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  const rule = {
+    name: 'Everything',
+    conditions: [],
+    outcome: {
+      type: 'require_approval',
+      approvalsRequired: 1,
+      approverGroup: 'admins',
+      priority: 'normal',
+    },
+  };
+
+  it('organisations adding rules at once never block each other, and positions stay unique', async () => {
+    const orgs = [];
+    for (let i = 0; i < 6; i++) orgs.push(await createOrg(db, `p7-same-${i}`));
+    const admins = await Promise.all(orgs.map((o) => signIn(app, o.users.admin.email)));
+    const results = await Promise.all(
+      admins.flatMap((a) => [a.post('/api/rules', rule), a.post('/api/rules', rule)]),
+    );
+    expect(results.map((r) => r.status)).toEqual(Array(12).fill(201));
+    for (const o of orgs) {
+      const positions = await db('approval_rules')
+        .where({ org_id: o.orgId })
+        .orderBy('position')
+        .pluck('position');
+      expect(positions).toEqual([1, 2]);
+    }
+  });
+
+  it('different returns can be submitted at once', async () => {
+    const org = await createOrg(db, 'p7-submit');
+    const admin = await signIn(app, org.users.admin.email);
+    expect((await admin.post('/api/rules', rule)).status).toBe(201);
+    const [customer] = await db('customers').insert({
+      org_id: org.orgId,
+      name: 'Pat',
+      email: 'pat@example.com',
+      timezone: 'UTC',
+    });
+    const [product] = await db('products').insert({
+      org_id: org.orgId,
+      sku: 'S-1',
+      name: 'Thing',
+      category: 'home',
+      stock: 0,
+    });
+    const ids: number[] = [];
+    for (let i = 0; i < 12; i++) {
+      const [id] = await db('returns').insert({
+        org_id: org.orgId,
+        processing_status: 'done',
+        created_by_user_id: org.users.agent.id,
+        customer_id: customer,
+        delivery_date: new Date().toISOString().slice(0, 10),
+        reason: 'damaged',
+        category: 'home',
+        total_minor: 100,
+        currency: 'GBP',
+      });
+      await db('return_items').insert({
+        org_id: org.orgId,
+        return_id: id,
+        position: 1,
+        quantity: 1,
+        product_id: product,
+      });
+      ids.push(Number(id));
+    }
+    const agent = await signIn(app, org.users.agent.email);
+    const results = await Promise.all(ids.map((id) => agent.post(`/api/returns/${id}/submit`, {})));
+    expect(results.map((r) => r.status)).toEqual(Array(12).fill(200));
+  });
+});

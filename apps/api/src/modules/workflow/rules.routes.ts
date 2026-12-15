@@ -197,9 +197,9 @@ export function rulesRouter(deps: { db: Knex }) {
     const input = parse(ruleInputSchema, req.body);
     const id = await db.transaction(async (trx) => {
       // New rules go last; the admin moves them up if they should win.
-      const [agg] = await scoped(trx, 'approval_rules', auth.orgId)
-        .forUpdate()
-        .max({ max: 'position' });
+      // Locking the organisation keeps two new rules from getting the same position.
+      await trx('organisations').where({ id: auth.orgId }).forUpdate().first('id');
+      const [agg] = await scoped(trx, 'approval_rules', auth.orgId).max({ max: 'position' });
       const [id] = await trx('approval_rules').insert({
         ...columns(input),
         org_id: auth.orgId,

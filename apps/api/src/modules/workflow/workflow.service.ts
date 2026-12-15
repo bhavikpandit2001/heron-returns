@@ -265,6 +265,14 @@ export function workflowService(db: Knex, now: () => Date = () => new Date()) {
           },
           details,
         );
+        // The rule rejected it, not the submitter, so they are told like any other rejection.
+        await emailSubmitter(trx, {
+          orgId: actor.orgId,
+          returnId: id,
+          submitterId: actor.userId,
+          outcome: 'rejected',
+          text: rule.outcome.rejectReason,
+        });
         return;
       }
 
@@ -359,7 +367,6 @@ export function workflowService(db: Knex, now: () => Date = () => new Date()) {
           orgId: actor.orgId,
           returnId: id,
           submitterId: row.submitted_by_user_id,
-          actorUserId: actorUserId(actor),
           outcome: 'on_hold',
           text: comment ?? '',
         });
@@ -377,7 +384,6 @@ export function workflowService(db: Knex, now: () => Date = () => new Date()) {
           orgId: actor.orgId,
           returnId: id,
           submitterId: row.submitted_by_user_id,
-          actorUserId: actorUserId(actor),
           outcome: 'rejected',
           text: comment ?? '',
         });

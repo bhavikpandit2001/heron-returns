@@ -430,6 +430,10 @@ try {
         );
       }
     }
+    // So MySQL plans the next queries for the new size at once, not when it next notices.
+    await db.raw(
+      'ANALYZE TABLE returns, return_items, return_documents, return_approvers, return_approvals, audit_log',
+    );
     logger.info(
       { org: org.slug, returns: have, seconds: Math.round((Date.now() - started) / 1000) },
       'Large seed finished',
