@@ -81,7 +81,10 @@ export function generateDtoSchemas(): Record<string, Schema> {
   };
 
   const describe = (symbol: ts.Symbol): string | undefined => {
-    const text = ts.displayPartsToString(symbol.getDocumentationComment(checker)).trim();
+    const text = ts
+      .displayPartsToString(symbol.getDocumentationComment(checker))
+      .replace(/\r\n/g, '\n')
+      .trim();
     return text || undefined;
   };
 

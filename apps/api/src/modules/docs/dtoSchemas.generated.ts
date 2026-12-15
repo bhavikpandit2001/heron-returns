@@ -1555,7 +1555,7 @@ export const DTO_SCHEMAS: Record<string, Record<string, unknown>> = {
           },
         ],
         description:
-          'totalValue: minor units (pence/cents) · daysSinceDelivery: whole days ·\r\nreason/category: enum value. An array for "is one of".',
+          'totalValue: minor units (pence/cents) · daysSinceDelivery: whole days ·\nreason/category: enum value. An array for "is one of".',
       },
     },
     required: ['field', 'operator', 'value'],
